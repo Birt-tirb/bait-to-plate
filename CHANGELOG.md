@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.10.1 (12 December 2026)
+
+- Clarified the existing pool-pin setting as "Show fishing pool pins on minimap". Untick it to hide the addon's pins immediately; the saved choice leaves fishing controls and catch tracking available.
+
+## v0.10.0 (30 November 2026)
+
+- Restyled the journal and fishing toolbar with native WoW frames, warm gold accents and familiar item slots to fit Forever's UI.
+- Kept the toolbar frame snug around its buttons, with the lure timer just below it.
+- Drag the toolbar frame with either mouse button, or right-drag any toolbar button or icon, to move the whole bar. Its position is saved.
+- Safely finishes saving a drag after combat if combat begins before you release the window.
+- The journal always starts closed after login, /reload or enabling the fishing controls. Open it with the toolbar logo when wanted. Removed the old startup option; catches continue tracking while hidden.
+- Added a logo button beside the lure and campfire controls. Click it to show or hide the catch journal and Cooking guide.
+- Improved spacing for catch totals, first/latest catches and the ranked catch list. Cooking now has a parchment page with clearer recipe rows and status colours.
+- Existing catch history, settings and saved window positions are retained.
+
 ## v0.9.9 (25 November 2026)
 
 - The lure icon briefly glows when an observed active lure expires. Login, hidden controls and rod swaps do not trigger expiry reminders.

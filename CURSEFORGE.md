@@ -22,7 +22,7 @@ The campfire icon uses **right-click to choose, left-click to place**. Forever s
 
 See **Session** and **All-Time** totals, catch counts and catch types, first and latest catch artwork, and your five most common catches. All-Time history is saved between sessions and shared across characters on the same WoW account. Session totals restart at login or `/reload`.
 
-Catch stats start hidden after login or `/reload`, while catch tracking continues. Open them through **Toggle Catch Stats** in settings or `/baittoplate stats`. Enable **Show catch stats at startup** if you prefer them open automatically.
+The journal always starts hidden after login or `/reload` and stays closed when you enable the fishing controls. Catch tracking continues while hidden. Open it with the logo button beside the lure and campfire controls, **Toggle Catch Stats** in settings, or `/baittoplate stats`.
 
 ## From bag to plate
 
@@ -34,7 +34,7 @@ Use **Open Cooking** once per character to help verify learned recipes, then cra
 
 ## Fishing pools
 
-Enable **Show fishing pools** for **337 known pool and fishable-wreckage locations across 17 Azeroth zones**. Pins appear with a pole equipped. These are known locations, so a pool may be empty. The included data covers Forever and pre-Cataclysm Azeroth, with **no Zephras Isle locations**. The overlay is disabled on Retail and post-Cataclysm clients because their map coordinates differ.
+Enable **Show fishing pool pins on minimap** for **337 known pool and fishable-wreckage locations across 17 Azeroth zones**. Untick it to hide the addon's pins immediately. The choice is saved between sessions, while fishing controls and catch tracking continue to work. Pins appear with a pole equipped. These are known locations, so a pool may be empty. The included data covers Forever and pre-Cataclysm Azeroth, with **no Zephras Isle locations**. The overlay is disabled on Retail and post-Cataclysm clients because their map coordinates differ.
 
 ## Sound settings
 

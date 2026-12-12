@@ -26,8 +26,14 @@ local fishingEnabled = true
 local fishingButtonHidden = false
 local uiState
 local restorePending = false
+local pendingPositions = {}
 
 local function SavePosition(frame, key)
+    if InCombatLockdown() then
+        pendingPositions[key] = frame
+        return
+    end
+    pendingPositions[key] = nil
     frame:StopMovingOrSizing()
     local x, y = frame:GetCenter()
     local parentX, parentY = UIParent:GetCenter()
@@ -73,6 +79,33 @@ local function FishingPoleEquipped()
     return compat.FishingPoleEquipped()
 end
 
+local function EnableToolbarDrag(frame, mover, allowLeftButton)
+    frame:EnableMouse(true)
+    if allowLeftButton then
+        frame:RegisterForDrag("LeftButton", "RightButton")
+    else
+        frame:RegisterForDrag("RightButton")
+    end
+    frame:SetScript("OnMouseDown", function(self)
+        self.toolbarDragged = false
+        self.toolbarMoving = false
+    end)
+    frame:SetScript("OnDragStart", function(self)
+        self.toolbarDragged = true
+        GameTooltip:Hide()
+        if not InCombatLockdown() then
+            mover:StartMoving()
+            self.toolbarMoving = true
+        end
+    end)
+    frame:SetScript("OnDragStop", function(self)
+        if self.toolbarMoving then
+            SavePosition(mover, "fishingButton")
+        end
+        self.toolbarMoving = false
+    end)
+end
+
 local fishingButton = CreateFrame("Button", "BankFishingScreenButton", UIParent,
     "SecureActionButtonTemplate,UIPanelButtonTemplate")
 fishingButton:SetPoint("CENTER", UIParent, "CENTER", 215, -130)
@@ -82,17 +115,33 @@ fishingButton:RegisterForClicks("LeftButtonUp")
 fishingButton:SetAttribute("useOnKeyDown", false)
 fishingButton:SetMovable(true)
 fishingButton:SetClampedToScreen(true)
+fishingButton:SetClampRectInsets(-6, 126, 6, -20)
 fishingButton:SetDontSavePosition(true)
-fishingButton:RegisterForDrag("RightButton")
-fishingButton:SetScript("OnDragStart", function(self)
-    if not InCombatLockdown() then
-        self:StartMoving()
-    end
-end)
-fishingButton:SetScript("OnDragStop", function(self)
-    SavePosition(self, "fishingButton")
-end)
+EnableToolbarDrag(fishingButton, fishingButton)
 fishingButton:Hide()
+
+-- Cosmetic frames stay attached to the existing secure controls.
+local toolbar = CreateFrame("Frame", nil, fishingButton, "BackdropTemplate")
+toolbar:SetFrameLevel(math.max(0, fishingButton:GetFrameLevel() - 1))
+toolbar:SetPoint("TOPLEFT", fishingButton, "TOPLEFT", -6, 6)
+toolbar:SetSize(264, 44)
+toolbar:SetBackdrop({
+    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    tile = true, tileSize = 32, edgeSize = 14,
+    insets = { left = 4, right = 4, top = 4, bottom = 4 },
+})
+toolbar:SetBackdropColor(1, 1, 1, 0.96)
+toolbar:SetBackdropBorderColor(0.72, 0.59, 0.36)
+EnableToolbarDrag(toolbar, fishingButton, true)
+
+local function StyleItemButton(button)
+    button:GetNormalTexture():SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    local border = button:CreateTexture(nil, "ARTWORK")
+    border:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+    border:SetPoint("CENTER")
+    border:SetSize(54, 54)
+end
 
 local function RefreshFishingButton()
     local poleEquipped = compat.CanShowFishingControls()
@@ -201,6 +250,11 @@ local function WaitForRelease()
 end
 
 events:SetScript("OnEvent", function(_, event, slot)
+    if event == "PLAYER_REGEN_ENABLED" then
+        for key, frame in pairs(pendingPositions) do
+            SavePosition(frame, key)
+        end
+    end
     if event == "PLAYER_LOGOUT" or event == "PLAYER_REGEN_DISABLED" then
         UpdateInteractRange(false)
         return
@@ -261,30 +315,47 @@ do
     local stats = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
     stats:Hide()
     stats:SetPoint("CENTER", UIParent, "CENTER", 425, -145)
-    stats:SetSize(332, 380)
+    stats:SetSize(360, 420)
     stats:SetFrameStrata("MEDIUM")
     stats:SetClampedToScreen(true)
     stats:SetMovable(true)
     stats:SetDontSavePosition(true)
     stats:EnableMouse(true)
     stats:RegisterForDrag("LeftButton")
-    stats:SetScript("OnDragStart", stats.StartMoving)
+    stats:SetScript("OnDragStart", function(self)
+        self.journalMoving = false
+        if not InCombatLockdown() then
+            self:StartMoving()
+            self.journalMoving = true
+        end
+    end)
     stats:SetScript("OnDragStop", function(self)
-        SavePosition(self, "statsWindow")
+        if self.journalMoving then
+            SavePosition(self, "statsWindow")
+        end
+        self.journalMoving = false
     end)
     stats:SetBackdrop({
         bgFile = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        edgeSize = 12,
-        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 32, edgeSize = 32,
+        insets = { left = 11, right = 11, top = 11, bottom = 11 },
     })
-    stats:SetBackdropColor(0.035, 0.065, 0.085, 0.98)
-    stats:SetBackdropBorderColor(0.30, 0.51, 0.54)
+    stats:SetBackdropColor(0.055, 0.042, 0.027, 1)
+    stats:SetBackdropBorderColor(1, 0.92, 0.76)
+
+    local function SetStatsShown(shown)
+        if InCombatLockdown() then
+            ShowFishingError("You can open or close the journal after combat.")
+            return
+        end
+        stats:SetShown(shown)
+    end
 
     local close = CreateFrame("Button", nil, stats, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", 1, 1)
+    close:SetPoint("TOPRIGHT", -3, -3)
     close:SetScript("OnClick", function()
-        stats:Hide()
+        SetStatsShown(false)
     end)
 
     local function MakeLine(parent, font, x, y, width)
@@ -310,7 +381,19 @@ do
         icon:SetSize(size, size)
         icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
         icon:SetTexture(file)
+        local border = parent:CreateTexture(nil, "OVERLAY")
+        border:SetTexture("Interface\\Common\\WhiteIconFrame")
+        border:SetPoint("CENTER", icon, "CENTER")
+        border:SetSize(size + 2, size + 2)
+        border:SetVertexColor(0.70, 0.57, 0.35)
+        icon.border = border
         return icon
+    end
+
+    local function MakePanel(parent, x, y, width, height, r, g, b, alpha)
+        MakeFill(parent, x, y, width, height, r, g, b, alpha)
+        MakeFill(parent, x, y, width, 1, 0.63, 0.49, 0.25, 0.55)
+        MakeFill(parent, x, y - height + 1, width, 1, 0.63, 0.49, 0.25, 0.35)
     end
 
     local function MakeSection()
@@ -319,61 +402,67 @@ do
         return section
     end
 
-    MakeIcon(stats, 15, -13, 35, logoTexture)
-    MakeLine(stats, "GameFontNormalLarge", 59, -13, 229):SetText(displayName)
-    local subtitle = MakeLine(stats, "GameFontHighlightSmall", 59, -35, 225)
-    subtitle:SetTextColor(0.65, 0.80, 0.81)
+    MakeIcon(stats, 20, -19, 36, logoTexture)
+    MakeLine(stats, "GameFontNormalLarge", 66, -21, 247):SetText(displayName)
+    local subtitle = MakeLine(stats, "GameFontHighlightSmall", 66, -43, 247)
+    subtitle:SetTextColor(0.78, 0.73, 0.63)
     subtitle:SetText("Catch journal & cooking guide")
-    MakeFill(stats, 14, -56, 304, 1, 0.40, 0.66, 0.65, 0.55)
+    MakeFill(stats, 18, -63, 324, 1, 0.63, 0.49, 0.25, 0.65)
 
     local dashboard = MakeSection()
     local function MakeMetric(x, label)
-        MakeFill(dashboard, x, -96, 147, 54, 0.10, 0.22, 0.26, 1)
-        MakeFill(dashboard, x, -96, 2, 54, 0.38, 0.78, 0.68, 1)
-        local caption = MakeLine(dashboard, "GameFontHighlightSmall", x + 11, -104, 130)
-        caption:SetTextColor(0.69, 0.84, 0.84)
+        MakePanel(dashboard, x, -109, 157, 58, 0.16, 0.12, 0.07, 0.85)
+        local caption = MakeLine(dashboard, "GameFontHighlightSmall", x + 10, -119, 137)
+        caption:SetTextColor(0.82, 0.76, 0.64)
         caption:SetText(label)
-        return MakeLine(dashboard, "GameFontNormalLarge", x + 11, -122, 130)
+        return MakeLine(dashboard, "GameFontNormalLarge", x + 10, -139, 137)
     end
 
-    local totalMetric = MakeMetric(14, "FISH & OTHER CATCHES")
-    local typesMetric = MakeMetric(171, "CATCH TYPES")
+    local totalMetric = MakeMetric(18, "FISH & OTHER CATCHES")
+    local typesMetric = MakeMetric(185, "CATCH TYPES")
     local function MakeCatchLine(y, label)
-        local icon = MakeIcon(dashboard, 16, y, 21)
-        local caption = MakeLine(dashboard, "GameFontNormalSmall", 44, y - 5, 57)
+        local icon = MakeIcon(dashboard, 21, y, 24)
+        local caption = MakeLine(dashboard, "GameFontNormalSmall", 54, y - 6, 48)
         caption:SetText(label)
-        local value = MakeLine(dashboard, "GameFontHighlight", 101, y - 4, 215)
+        local value = MakeLine(dashboard, "GameFontHighlight", 105, y - 5, 234)
         return { icon = icon, value = value }
     end
-    local latest = MakeCatchLine(-163, "Latest")
-    local first = MakeCatchLine(-190, "First")
-    MakeFill(dashboard, 14, -221, 304, 1, 0.40, 0.66, 0.65, 0.40)
-    MakeLine(dashboard, "GameFontNormalSmall", 15, -231, 250):SetText("TOP CATCHES")
+    local latest = MakeCatchLine(-181, "Latest")
+    local first = MakeCatchLine(-213, "First")
+    MakeFill(dashboard, 18, -248, 324, 1, 0.63, 0.49, 0.25, 0.45)
+    MakeLine(dashboard, "GameFontNormalSmall", 21, -258, 300):SetText("TOP CATCHES")
 
     local rows = {}
     for index = 1, 5 do
-        local y = -248 - (index - 1) * 20
+        local y = -277 - (index - 1) * 22
         local row = CreateFrame("Frame", nil, dashboard)
-        row:SetPoint("TOPLEFT", 14, y)
-        row:SetSize(304, 19)
-        MakeFill(row, 0, 0, 304, 19, 0.09, 0.17, 0.21, 1)
-        local bar = MakeFill(row, 0, 0, 1, 19, 0.15, 0.34, 0.36, 0.95)
-        local quantity = MakeLine(row, "GameFontHighlightSmall", 261, -4, 34)
+        row:SetPoint("TOPLEFT", 18, y)
+        row:SetSize(324, 20)
+        MakeFill(row, 0, 0, 324, 20, 0.12, 0.10, 0.07, 0.8)
+        local bar = MakeFill(row, 0, 0, 1, 20, 0.38, 0.28, 0.10, 0.8)
+        local quantity = MakeLine(row, "GameFontNormalSmall", 280, -4, 35)
         quantity:SetJustifyH("RIGHT")
         rows[index] = {
             frame = row, bar = bar, quantity = quantity,
             icon = MakeIcon(row, 4, -2, 15),
-            name = MakeLine(row, "GameFontHighlightSmall", 26, -4, 228),
+            name = MakeLine(row, "GameFontHighlightSmall", 27, -4, 245),
         }
     end
-    local empty = MakeLine(dashboard, "GameFontHighlightSmall", 15, -254, 302)
+    local empty = MakeLine(dashboard, "GameFontHighlightSmall", 21, -285, 318)
     empty:SetText("Loot a catch to start filling the journal.")
-    local footer = MakeLine(dashboard, "GameFontDisableSmall", 15, -354, 302)
+    local footer = MakeLine(dashboard, "GameFontHighlightSmall", 21, -393, 318)
+    footer:SetTextColor(0.67, 0.62, 0.53)
 
     local cooking = MakeSection()
     cooking:Hide()
-    local cookingSummary = MakeLine(cooking, "GameFontNormal", 15, -98, 299)
-    local cookingHint = MakeLine(cooking, "GameFontHighlightSmall", 15, -120, 302)
+    local parchment = MakeFill(cooking, 16, -103, 328, 280, 0.84, 0.76, 0.59, 1)
+    if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("QuestBG-Parchment") then
+        parchment:SetAtlas("QuestBG-Parchment")
+    end
+    local cookingSummary = MakeLine(cooking, "GameFontNormal", 25, -115, 309)
+    cookingSummary:SetTextColor(0.26, 0.15, 0.05)
+    local cookingHint = MakeLine(cooking, "GameFontHighlightSmall", 25, -136, 309)
+    cookingHint:SetTextColor(0.35, 0.26, 0.16)
     cookingHint:SetWordWrap(true)
 
     local recipes = addon.CookingRecipes
@@ -407,7 +496,7 @@ do
 
     local function TooltipSection(title)
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(title, 0.70, 0.88, 0.85)
+        GameTooltip:AddLine(title, 1, 0.82, 0)
     end
 
     local function ShowRecipeTooltip(row)
@@ -457,13 +546,14 @@ do
     local cookingRows = {}
     for index = 1, 5 do
         local row = CreateFrame("Frame", nil, cooking)
-        row:SetPoint("TOPLEFT", 14, -148 - (index - 1) * 38)
-        row:SetSize(304, 36)
+        row:SetPoint("TOPLEFT", 23, -159 - (index - 1) * 43)
+        row:SetSize(314, 40)
         row:EnableMouse(true)
-        MakeFill(row, 0, 0, 304, 36, 0.10, 0.19, 0.23, 1)
-        row.icon = MakeIcon(row, 6, -6, 24)
-        row.name = MakeLine(row, "GameFontHighlight", 37, -4, 258)
-        row.status = MakeLine(row, "GameFontHighlightSmall", 37, -20, 258)
+        MakeFill(row, 0, 0, 314, 40, 0.28, 0.18, 0.07, index % 2 == 1 and 0.10 or 0.04)
+        row.icon = MakeIcon(row, 5, -5, 30)
+        row.name = MakeLine(row, "GameFontHighlight", 44, -5, 263)
+        row.name:SetTextColor(0.20, 0.12, 0.04)
+        row.status = MakeLine(row, "GameFontHighlightSmall", 44, -23, 263)
         row:SetScript("OnEnter", ShowRecipeTooltip)
         row:SetScript("OnLeave", function()
             GameTooltip:Hide()
@@ -472,17 +562,17 @@ do
     end
 
     local previous = CreateFrame("Button", nil, cooking, "UIPanelButtonTemplate")
-    previous:SetPoint("TOPLEFT", 14, -347)
+    previous:SetPoint("TOPLEFT", 18, -385)
     previous:SetSize(60, 22)
     previous:SetText("Prev")
     local nextPage = CreateFrame("Button", nil, cooking, "UIPanelButtonTemplate")
-    nextPage:SetPoint("TOPLEFT", 79, -347)
+    nextPage:SetPoint("TOPLEFT", 82, -385)
     nextPage:SetSize(60, 22)
     nextPage:SetText("Next")
-    local pageText = MakeLine(cooking, "GameFontHighlightSmall", 146, -354, 54)
+    local pageText = MakeLine(cooking, "GameFontHighlightSmall", 150, -392, 65)
     local openCooking = CreateFrame("Button", nil, cooking, "SecureActionButtonTemplate,UIPanelButtonTemplate")
-    openCooking:SetPoint("TOPLEFT", 204, -347)
-    openCooking:SetSize(114, 22)
+    openCooking:SetPoint("TOPLEFT", 224, -385)
+    openCooking:SetSize(118, 22)
     openCooking:SetText("Open Cooking")
     openCooking:RegisterForClicks("LeftButtonUp")
     openCooking:SetAttribute("useOnKeyDown", false)
@@ -581,7 +671,7 @@ do
                 row.name:SetText(entry.name)
                 if entry.canCook then
                     row.status:SetText(("Can make %d"):format(entry.portions))
-                    row.status:SetTextColor(0.54, 0.92, 0.69)
+                    row.status:SetTextColor(0.10, 0.36, 0.13)
                 else
                     local status
                     if skill < entry.skill then
@@ -594,7 +684,7 @@ do
                         status = entry.fishCount == 0 and "No fish in bags" or "Missing ingredients"
                     end
                     row.status:SetText(status)
-                    row.status:SetTextColor(1, 0.78, 0.47)
+                    row.status:SetTextColor(0.52, 0.20, 0.07)
                 end
             end
         end
@@ -659,6 +749,7 @@ do
 
         local function ShowCatch(line, entry)
             line.icon:SetShown(entry ~= nil)
+            line.icon.border:SetShown(entry ~= nil)
             if entry then
                 line.icon:SetTexture(entry.icon or C_Item.GetItemIconByID(tonumber(entry.id)) or 134400)
                 line.value:SetText(entry.quantity .. " x " .. entry.name)
@@ -678,7 +769,7 @@ do
                 row.icon:SetTexture(item.icon or C_Item.GetItemIconByID(tonumber(item.id)) or 134400)
                 row.name:SetText(item.name)
                 row.quantity:SetText(tostring(item.total))
-                row.bar:SetWidth(math.max(1, 304 * item.total / ranked[1].total))
+                row.bar:SetWidth(math.max(1, 324 * item.total / ranked[1].total))
             end
         end
         local others = #ranked - #rows
@@ -689,10 +780,14 @@ do
     local tabs = {}
     for index, label in ipairs({ "Session", "All-Time", "Cooking" }) do
         local tab = CreateFrame("Button", nil, stats, "UIPanelButtonTemplate")
-        tab:SetPoint("TOPLEFT", 14 + (index - 1) * 103, -63)
-        tab:SetSize(98, 23)
+        tab:SetPoint("TOPLEFT", 18 + (index - 1) * 110, -73)
+        tab:SetSize(104, 23)
         tab:SetText(label)
         tab:SetScript("OnClick", function()
+            if InCombatLockdown() then
+                ShowFishingError("You can change journal tabs after combat.")
+                return
+            end
             for buttonIndex, button in ipairs(tabs) do
                 button:SetEnabled(buttonIndex ~= index)
             end
@@ -784,13 +879,13 @@ do
 
     function addon.ToggleStats()
         if fishingEnabled then
-            stats:SetShown(not stats:IsShown())
+            SetStatsShown(not stats:IsShown())
         end
     end
 
     function addon.ShowCatchStats(enabled)
         pending = {}
-        stats:SetShown(enabled)
+        SetStatsShown(enabled)
     end
 
     function addon.RestoreStatsPosition()
@@ -865,7 +960,7 @@ minimapButton:SetScript("OnDragStop", function(self)
     UpdateMinimapDrag()
 end)
 
-local function SetFishingEnabled(enabled, showStats)
+local function SetFishingEnabled(enabled)
     fishingEnabled = enabled
     addon.SetFishingAudioVolume(uiState and uiState.fishingSoundVolume)
     addon.SetFishingAudioEnabled(fishingEnabled and uiState ~= nil and uiState.boostFishingSound == true)
@@ -874,7 +969,7 @@ local function SetFishingEnabled(enabled, showStats)
     castButton:SetAttribute("type", fishingEnabled and "spell" or nil)
     fishingButtonHidden = false
     RefreshFishingButton()
-    addon.ShowCatchStats(fishingEnabled and showStats ~= false)
+    addon.ShowCatchStats(false)
     minimapIcon:SetDesaturated(not fishingEnabled)
     SyncBindings()
 end
@@ -885,7 +980,8 @@ function addon.RestoreUIState()
     addon.RestoreStatsPosition()
     local angle = type(uiState.minimapAngle) == "number" and uiState.minimapAngle or defaultMinimapAngle
     PositionMinimapButton(angle)
-    SetFishingEnabled(uiState.enabled ~= false, uiState.showStatsOnStartup == true)
+    uiState.showStatsOnStartup = nil
+    SetFishingEnabled(uiState.enabled ~= false)
 end
 
 minimapButton:SetScript("OnClick", function(_, button)
@@ -931,8 +1027,8 @@ instructions:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -12)
 instructions:SetPoint("RIGHT", panel, "RIGHT", -20, 0)
 instructions:SetJustifyH("LEFT")
 instructions:SetText(compat.isForever
-    and "Equip a fishing pole and face the water. Click Cast Fishing, then click Reel In after the splash. The button enables WoW's Interact Key when used. Right-drag it to move it."
-    or "Face the water and click Cast Fishing. Bind Cast / Reel In to a key below, then press it after the splash to reel in and again to cast. Right-drag the button to move it.")
+    and "Equip a fishing pole and face the water. Click Cast Fishing, then click Reel In after the splash. The button enables WoW's Interact Key when used. Drag the frame or right-drag any toolbar button to move it."
+    or "Face the water and click Cast Fishing. Bind Cast / Reel In to a key below, then press it after the splash to reel in and again to cast. Drag the frame or right-drag any toolbar button to move it.")
 
 local bindingText = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
 bindingText:SetPoint("TOPLEFT", instructions, "BOTTOMLEFT", 0, -24)
@@ -980,7 +1076,7 @@ local poolPins = CreateFrame("CheckButton", "BankFishingPoolPinsCheckbox", panel
 poolPins:SetPoint("TOPLEFT", autoLoot, "BOTTOMLEFT", 0, -3)
 local poolLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
 poolLabel:SetPoint("LEFT", poolPins, "RIGHT", 4, 0)
-poolLabel:SetText("Show fishing pools")
+poolLabel:SetText("Show fishing pool pins on minimap")
 poolPins:SetScript("OnClick", function(self)
     if uiState then
         uiState.showFishingPools = self:GetChecked()
@@ -989,8 +1085,10 @@ poolPins:SetScript("OnClick", function(self)
 end)
 poolPins:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("Fishing pool locations")
-    GameTooltip:AddLine("Show known pool and wreckage locations while a fishing pole is equipped.", 1, 1, 1, true)
+    GameTooltip:AddLine("Fishing pool pins on minimap")
+    GameTooltip:AddLine("Untick to hide all of Bait to Plate's pool and wreckage pins immediately.", 1, 1, 1, true)
+    GameTooltip:AddLine("Your choice is saved between sessions. Fishing controls and catch tracking still work.", 1, 1, 1, true)
+    GameTooltip:AddLine("When enabled, pins appear while a fishing pole is equipped.", 1, 1, 1, true)
     GameTooltip:AddLine(compat.supportsPoolData and "A location can be empty when you visit."
         or "The included locations cover Forever and pre-Cataclysm Azeroth.", 0.7, 0.85, 0.83, true)
     GameTooltip:Show()
@@ -1055,29 +1153,8 @@ fishingAudio:SetScript("OnLeave", function()
     GameTooltip:Hide()
 end)
 
-local startupStats = CreateFrame("CheckButton", "BankFishingStartupStatsCheckbox", panel, "UICheckButtonTemplate")
-startupStats:SetPoint("TOPLEFT", audioVolume, "BOTTOMLEFT", -8, -28)
-local startupStatsLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-startupStatsLabel:SetPoint("LEFT", startupStats, "RIGHT", 4, 0)
-startupStatsLabel:SetText("Show catch stats at startup")
-startupStats:SetScript("OnClick", function(self)
-    if uiState then
-        uiState.showStatsOnStartup = self:GetChecked()
-    end
-end)
-startupStats:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("Show catch stats at startup")
-    GameTooltip:AddLine("Open the catch window when you log in or reload the UI.", 1, 1, 1, true)
-    GameTooltip:AddLine("Catch tracking continues while the window is hidden.", 0.7, 0.85, 0.83, true)
-    GameTooltip:Show()
-end)
-startupStats:SetScript("OnLeave", function()
-    GameTooltip:Hide()
-end)
-
 local lureSound = CreateFrame("CheckButton", "BankFishingLureSoundCheckbox", panel, "UICheckButtonTemplate")
-lureSound:SetPoint("TOPLEFT", startupStats, "BOTTOMLEFT", 0, -3)
+lureSound:SetPoint("TOPLEFT", audioVolume, "BOTTOMLEFT", -8, -28)
 local lureSoundLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
 lureSoundLabel:SetPoint("LEFT", lureSound, "RIGHT", 4, 0)
 lureSoundLabel:SetText("Lure expiry sound")
@@ -1114,8 +1191,6 @@ local function Refresh()
     fishingAudio:SetEnabled(uiState ~= nil)
     fishingAudio:SetChecked(uiState ~= nil and uiState.boostFishingSound == true)
     RefreshAudioVolume()
-    startupStats:SetEnabled(uiState ~= nil)
-    startupStats:SetChecked(uiState ~= nil and uiState.showStatsOnStartup == true)
     lureSound:SetEnabled(uiState ~= nil)
     lureSound:SetChecked(uiState ~= nil and uiState.lureExpirySound == true)
 end
@@ -1169,17 +1244,19 @@ do
         end
     end
     local lureButton = CreateFrame("Button", "BankFishingLureButton", fishingButton, "SecureActionButtonTemplate")
-    lureButton:SetPoint("LEFT", fishingButton, "RIGHT", 6, 0)
-    lureButton:SetSize(29, 29)
+    lureButton:SetPoint("LEFT", fishingButton, "RIGHT", 8, 0)
+    lureButton:SetSize(32, 32)
     lureButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     lureButton:SetAttribute("useOnKeyDown", false)
     lureButton:SetNormalTexture(134400)
     lureButton:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    StyleItemButton(lureButton)
+    EnableToolbarDrag(lureButton, fishingButton)
 
     local countText = lureButton:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     countText:SetPoint("BOTTOMRIGHT", -2, 1)
     local timerText = lureButton:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    timerText:SetPoint("TOP", lureButton, "BOTTOM", 0, -2)
+    timerText:SetPoint("TOP", lureButton, "BOTTOM", 0, -8)
 
     local expiryGlow = lureButton:CreateTexture("BankFishingLureExpiryGlow", "OVERLAY")
     expiryGlow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
@@ -1332,7 +1409,7 @@ do
             if not InCombatLockdown() then
                 self:SetAttribute("type1", nil)
             end
-        elseif button == "RightButton" then
+        elseif button == "RightButton" and not self.toolbarDragged then
             ShowItemMenu(self, "Choose a fishing lure", lures, "lureID", RefreshLure)
         end
     end)
@@ -1344,6 +1421,7 @@ do
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("Left-click to apply the selected lure.", 1, 1, 1)
         GameTooltip:AddLine("Right-click to choose a lure.", 1, 1, 1)
+        GameTooltip:AddLine("Right-drag to move the fishing toolbar.", 1, 1, 1)
         GameTooltip:AddLine("The timer shows the lure on your equipped pole.", 0.7, 0.85, 0.83)
         GameTooltip:AddLine("Amber count: 3 or fewer lures. Red: none left.", 0.7, 0.85, 0.83)
         GameTooltip:AddLine("The icon briefly glows when an active lure expires.", 0.7, 0.85, 0.83)
@@ -1396,12 +1474,37 @@ do
         { id = 279966, name = "Fishing Hut" },
     }
     local campfireButton = CreateFrame("Button", "BankFishingCampfireButton", fishingButton, "SecureActionButtonTemplate")
-    campfireButton:SetPoint("LEFT", lureButton, "RIGHT", 6, 0)
-    campfireButton:SetSize(29, 29)
+    campfireButton:SetPoint("LEFT", lureButton, "RIGHT", 8, 0)
+    campfireButton:SetSize(32, 32)
     campfireButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     campfireButton:SetAttribute("useOnKeyDown", false)
     campfireButton:SetNormalTexture(135805)
     campfireButton:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    StyleItemButton(campfireButton)
+    EnableToolbarDrag(campfireButton, fishingButton)
+
+    local journalButton = CreateFrame("Button", "BankFishingJournalButton", fishingButton)
+    journalButton:SetPoint("LEFT", campfireButton, "RIGHT", 8, 0)
+    journalButton:SetSize(32, 32)
+    journalButton:SetNormalTexture(logoTexture)
+    journalButton:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    StyleItemButton(journalButton)
+    EnableToolbarDrag(journalButton, fishingButton)
+    journalButton:SetScript("OnClick", function(self)
+        if not self.toolbarDragged then
+            addon.ToggleStats()
+        end
+    end)
+    journalButton:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(displayName .. " journal")
+        GameTooltip:AddLine("Click to show or hide catch stats and the Cooking guide.", 1, 1, 1, true)
+        GameTooltip:AddLine("Right-drag to move the fishing toolbar.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    journalButton:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
 
     local kitCount = campfireButton:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     kitCount:SetPoint("BOTTOMRIGHT", -2, 1)
@@ -1448,7 +1551,7 @@ do
             if not InCombatLockdown() then
                 self:SetAttribute("type1", nil)
             end
-        elseif button == "RightButton" and compat.isForever then
+        elseif button == "RightButton" and compat.isForever and not self.toolbarDragged then
             ShowItemMenu(self, "Choose a camp item", campItems, "campfireKitID", RefreshCampfire)
         end
     end)
@@ -1458,6 +1561,7 @@ do
         if not compat.isForever then
             GameTooltip:SetText("Campfire")
             GameTooltip:AddLine("Left-click to build a campfire using Cooking.", 1, 1, 1)
+            GameTooltip:AddLine("Right-drag to move the fishing toolbar.", 1, 1, 1)
             GameTooltip:Show()
             return
         end
@@ -1465,6 +1569,7 @@ do
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("Left-click to place the selected item.", 1, 1, 1)
         GameTooltip:AddLine("Right-click to choose a camp item.", 1, 1, 1)
+        GameTooltip:AddLine("Right-drag to move the fishing toolbar.", 1, 1, 1)
         GameTooltip:Show()
     end)
     campfireButton:SetScript("OnLeave", function()

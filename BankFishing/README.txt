@@ -1,4 +1,4 @@
-Bait to Plate 0.9.9
+Bait to Plate 0.10.1
 Release for current official WoW clients:
 Forever 1.60.1, Retail 12.1.5, Classic Era 1.15.9, TBC Anniversary 2.5.6,
 Mists of Pandaria Classic 5.5.4, and Wrath Titan Reforged 3.80.2.
@@ -23,10 +23,16 @@ Install
 Classic and Forever controls appear when a fishing pole is equipped.
 Retail controls appear once Fishing is learned, with fishing equipment
 read from the profession tool slot.
-Right-drag the button to move it. Type /baittoplate button to hide
-or show it for the current session. If you prefer a key, assign
+Drag the toolbar frame with either mouse button, or right-drag any
+toolbar button or icon, to move the whole bar. Its position is saved.
+Type /baittoplate button to hide or show it for the current session.
+If you prefer a key, assign
 Bait to Plate: Cast / Reel In under Options > Keybindings > AddOns.
 The existing /bankfishing and /reelandrecord commands still work.
+
+Click the logo button beside the lure and campfire icons to open or hide
+the catch journal and Cooking guide. The journal uses native WoW frames,
+gold headings, clear catch totals and a parchment Cooking page.
 
 Blue fish on the minimap mark 337 known fishing-pool and fishable-wreckage
 locations across 17 Azeroth zones. They appear while a fishing pole is
@@ -34,7 +40,10 @@ equipped and Bait to Plate is on. These pins cover Forever and
 pre-Cataclysm Azeroth. The saved pool overlay is disabled on Retail and
 post-Cataclysm Classic clients, where these old map coordinates differ.
 Right-click the minimap icon and use
-Show fishing pools to change the saved preference. This starts enabled.
+Show fishing pool pins on minimap to change the saved preference.
+Untick it to hide the pins immediately. The choice stays saved after
+login or /reload; fishing controls and catch tracking still work.
+This starts enabled.
 Locations can be empty when you visit. Forever's new zones are not covered
 by the included locations. Pool data and artwork credits are included in
 PoolData-LICENSE.txt.
@@ -69,10 +78,10 @@ require a nearby campfire. These camp items are specific to Forever.
 On other clients, left-click the campfire icon to build a normal Cooking
 campfire.
 
-The catch window starts hidden at login and /reload. In settings, enable
-Show catch stats at startup if you want it to open automatically. Use
-Toggle Catch Stats or /baittoplate stats to open it whenever you want.
-Catch tracking continues while the window is hidden.
+The journal always starts closed at login and /reload, and stays closed
+when you enable the fishing controls. Click the toolbar logo, use
+Toggle Catch Stats in settings, or type /baittoplate stats to open it.
+Catch tracking continues while the journal is hidden.
 
 The catch window has Session, All-Time and Cooking tabs. The first
 two show totals, item artwork for first and latest catches, and a
