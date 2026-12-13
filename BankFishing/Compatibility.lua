@@ -146,13 +146,28 @@ function Compat.GetCookingSkill()
         local info = trade.GetProfessionInfoBySkillLineID(185)
         return info and info.skillLevel or 0, info and info.maxSkillLevel or 0
     end
-    if GetNumSkillLines and GetSkillLineInfo then
-        local cookingName = Compat.GetSpellName(2550)
+    -- A collapsed category can hide Cooking from the legacy skills list.
+    -- Use the player's own open trade window without expanding any headings.
+    local cookingName = Compat.GetSpellName(2550)
+    if cookingName and GetTradeSkillLine and not (IsTradeSkillLinked and IsTradeSkillLinked())
+        and not (IsTradeSkillGuild and IsTradeSkillGuild()) then
+        local name, skill, maximum = GetTradeSkillLine()
+        if name == cookingName and skill and skill > 0 then
+            return skill, maximum or skill
+        end
+    end
+    if cookingName and GetNumSkillLines and GetSkillLineInfo then
+        local hidden
         for index = 1, GetNumSkillLines() do
-            local name, header, _, skill, _, _, maximum = GetSkillLineInfo(index)
+            local name, header, expanded, skill, _, _, maximum = GetSkillLineInfo(index)
             if not header and name == cookingName then
                 return skill or 0, maximum or 0
+            elseif header and not expanded and (not SECONDARY_SKILLS or name == SECONDARY_SKILLS) then
+                hidden = true
             end
+        end
+        if hidden or Compat.IsSpellKnown(2550) then
+            return nil, nil
         end
     end
     return 0, 0
@@ -232,26 +247,15 @@ local function GetCVarValue(name)
     return get and get(name)
 end
 
-function Compat.EnableInteractKey()
+-- Fishing is also reported for casts from the player's own spellbook.
+-- Only the explicit settings checkbox should change this preference.
+function Compat.IsInteractKeyEnabled()
     local setting = Settings and Settings.GetSetting and Settings.GetSetting("PROXY_ENABLE_INTERACT")
     if setting then
-        if not setting:GetValue() then
-            setting:SetValue(true, true)
-        end
         return setting:GetValue()
     end
     local value = GetCVarValue("SoftTargetInteract")
-    if value == nil then
-        return false
-    end
-    if tonumber(value) == 0 then
-        local set = C_CVar and C_CVar.SetCVar or SetCVar
-        if not set then
-            return false
-        end
-        set("SoftTargetInteract", 3)
-    end
-    return true
+    return not Compat.IsSecret(value) and (tonumber(value) or 0) > 0
 end
 
 function Compat.GetNativeInteractName()

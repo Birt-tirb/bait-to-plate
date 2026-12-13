@@ -2,7 +2,9 @@ local _, addon = ...
 
 local getCVar = C_CVar and C_CVar.GetCVar or GetCVar
 local setCVar = C_CVar and C_CVar.SetCVar or SetCVar
+local events = CreateFrame("Frame")
 local enabled, fishing, active = false, false, false
+local boostFailed = false
 local volume = 1
 local saved = {}
 local settings = {
@@ -32,66 +34,107 @@ local function SameValue(left, right)
     return left == right
 end
 
-local function RestoreAudio()
-    active = false
+local function WriteCVar(name, value)
+    local ok, result = pcall(setCVar, name, value)
+    -- Some clients return nothing even on success. Always verify the result.
+    return ok and result ~= false and SameValue(ReadCVar(name), value)
+end
+
+local function RestoreSaved()
     for name, entry in pairs(saved) do
         local current = ReadCVar(name)
-        if entry.overridden or not entry.changed then
+        if entry.overridden or (not entry.pending and SameValue(entry.applied, entry.original)) then
             saved[name] = nil
         elseif current then
-            if not SameValue(current, entry.applied) then
-                -- Leave sound settings changed by the player or another addon alone.
+            -- A failed slider write might have left either the old boost or the
+            -- attempted value. Never undo a new value chosen by the player.
+            local ours = SameValue(current, entry.applied) or SameValue(current, entry.pending)
+            if not ours or SameValue(current, entry.original) or WriteCVar(name, entry.original) then
                 saved[name] = nil
-            elseif setCVar then
-                pcall(setCVar, name, entry.original)
-                if SameValue(ReadCVar(name), entry.original) then
-                    saved[name] = nil
-                end
             end
         end
     end
+    return next(saved) == nil
+end
+
+-- Only run a frame callback while a restore is outstanding. Keep the snapshot
+-- after the last retry so the next cast or logout can still finish cleanup.
+local retryDelays = { 0.1, 0.4, 1 }
+local retryIndex, retryElapsed
+local function RetryRestore(self, elapsed)
+    retryElapsed = retryElapsed + elapsed
+    if retryElapsed < retryDelays[retryIndex] then
+        return
+    end
+    if RestoreSaved() or retryIndex == #retryDelays then
+        self:SetScript("OnUpdate", nil)
+    else
+        retryIndex, retryElapsed = retryIndex + 1, 0
+    end
+end
+
+local function RestoreAudio()
+    active = false
+    if RestoreSaved() then
+        events:SetScript("OnUpdate", nil)
+        return true
+    end
+    if not events:GetScript("OnUpdate") then
+        retryIndex, retryElapsed = 1, 0
+        events:SetScript("OnUpdate", RetryRestore)
+    end
+    return false
 end
 
 local function ApplyAudio()
     for _, setting in ipairs(settings) do
         local name = setting.name
         local current = ReadCVar(name)
-        if current and tonumber(current) and setCVar then
-            local entry = saved[name]
-            if not entry then
-                entry = { original = current, applied = current, changed = false }
-                saved[name] = entry
-            elseif not SameValue(current, entry.applied) then
-                entry.overridden = true
-            end
-
-            if not entry.overridden then
-                local desired = tostring(setting.volume and volume or setting.value)
-                if not SameValue(current, desired) then
-                    -- Keep the first snapshot when the slider changes during a cast.
-                    entry.applied = desired
-                    entry.changed = true
-                    pcall(setCVar, name, desired)
-                    local applied = ReadCVar(name)
-                    if applied then
-                        entry.applied = applied
-                        entry.changed = not SameValue(applied, entry.original)
-                    end
-                end
-            end
+        if not current or not tonumber(current) or not setCVar then
+            return false
         end
+        local entry = saved[name]
+        if not entry then
+            entry = { original = current, applied = current }
+            saved[name] = entry
+        elseif not SameValue(current, entry.applied) then
+            entry.overridden = true
+        end
+
+        local desired = tostring(setting.volume and volume or setting.value)
+        if not entry.overridden and not SameValue(current, desired) then
+            entry.pending = desired
+            if not WriteCVar(name, desired) then
+                return false
+            end
+            entry.applied, entry.pending = desired, nil
+        end
+    end
+    return true
+end
+
+local function BoostAudio()
+    -- Roll back the entire change if one setting fails. Do not reapply a
+    -- failed boost on unrelated events during the same cast.
+    active = ApplyAudio()
+    if not active then
+        boostFailed = true
+        RestoreAudio()
     end
 end
 
 function addon.UpdateFishingAudio(isFishing)
     fishing = isFishing == true
     if not enabled or not fishing or InCombatLockdown() then
+        boostFailed = false
         RestoreAudio()
-    elseif not active then
-        -- Retry a failed restore without replacing its original snapshot.
-        RestoreAudio()
-        active = true
-        ApplyAudio()
+    elseif not active and not boostFailed then
+        -- Never start a new boost on top of an unresolved restore.
+        if RestoreAudio() then
+            BoostAudio()
+        else
+            boostFailed = true
+        end
     end
 end
 
@@ -113,18 +156,22 @@ function addon.SetFishingAudioVolume(value)
     if selected ~= volume then
         volume = selected
         if active then
-            ApplyAudio()
+            BoostAudio()
         end
     end
     return volume
 end
 
-local events = CreateFrame("Frame")
 events:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_STOP", "player")
 events:RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_LEAVING_WORLD")
 events:RegisterEvent("PLAYER_LOGOUT")
-events:SetScript("OnEvent", function()
+events:SetScript("OnEvent", function(self, event)
     addon.UpdateFishingAudio(false)
+    if event == "PLAYER_LOGOUT" and next(saved) then
+        -- Logout and UI reload cannot rely on another frame.
+        self:SetScript("OnUpdate", nil)
+        RestoreSaved()
+    end
 end)

@@ -29,7 +29,8 @@ local compat = addon.Compat
 local UPDATE_INTERVAL = 0.1
 local PIN_SIZE = 14
 local PIN_TEXTURE = "Interface\\AddOns\\" .. addonName .. "\\FishingPoolFish.tga"
-local poolsByContinent
+local poolsByContinent = {}
+local pendingMaps, retryAt
 local overlay, ticker
 local pins = {}
 
@@ -54,22 +55,34 @@ local function worldPosition(mapID, mapPosition)
 end
 
 local function indexPools()
-    local indexed = {}
-    for mapID, locations in pairs(addon.PoolLocations) do
-        for _, packed in ipairs(locations) do
+    -- Keep a cursor per map. Converted points are already usable even if
+    -- another map is unavailable, and will never be appended a second time.
+    if not pendingMaps then
+        pendingMaps = {}
+        for mapID in pairs(addon.PoolLocations) do
+            pendingMaps[mapID] = 1
+        end
+    end
+    for mapID, first in pairs(pendingMaps) do
+        local locations = addon.PoolLocations[mapID]
+        local unresolved
+        for index = first, #locations do
+            local packed = locations[index]
             local x = math.floor(packed / 10000) / 10000
             local y = (packed % 10000) / 10000
             local continent, north, west = worldPosition(mapID, CreateVector2D(x, y))
             if not continent then
-                -- Retry later if a map cannot be converted yet.
-                return
+                unresolved = index
+                break
             end
-            local pools = indexed[continent] or {}
-            indexed[continent] = pools
+            local pools = poolsByContinent[continent] or {}
+            poolsByContinent[continent] = pools
             pools[#pools + 1] = { north = north, west = west }
         end
+        pendingMaps[mapID] = unresolved
     end
-    poolsByContinent = indexed
+    -- Use the overlay's own ticker so disabling pins also suspends retries.
+    retryAt = next(pendingMaps) and GetTime() + 5 or nil
 end
 
 local function getPin(index)
@@ -112,11 +125,11 @@ local function updatePins()
         return
     end
 
-    if not poolsByContinent then
+    if not pendingMaps or (retryAt and GetTime() >= retryAt) then
         indexPools()
     end
 
-    local pools = poolsByContinent and poolsByContinent[continent]
+    local pools = poolsByContinent[continent]
     if not pools then
         hidePins(0)
         return

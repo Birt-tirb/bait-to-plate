@@ -49,12 +49,11 @@ local function RestorePosition(frame, position)
     end
 end
 
-local function UpdateInteractBindings(isFishing)
+local function UpdateInteractBindings(keys)
     if InCombatLockdown() then
         return
     end
 
-    local keys = isFishing and { GetBindingKey(binding) } or {}
     local changed = #keys ~= #interactKeys
     for index, key in ipairs(keys) do
         changed = changed or key ~= interactKeys[index]
@@ -73,10 +72,6 @@ end
 local function IsFishing()
     local name = UnitChannelInfo("player")
     return not issecretvalue(name) and name ~= nil and name == fishingName
-end
-
-local function FishingPoleEquipped()
-    return compat.FishingPoleEquipped()
 end
 
 local function EnableToolbarDrag(frame, mover, allowLeftButton)
@@ -160,13 +155,23 @@ local function CanReachBobber()
     return compat.CanReachBobber()
 end
 
-local function EnableInteractKey()
-    return compat.EnableInteractKey()
-end
-
 local function ShowFishingError(message)
     UIErrorsFrame:AddMessage(displayName .. ": " .. message, 1, 0.82, 0)
 end
+
+local function CheckInteractKey()
+    if compat.IsInteractKeyEnabled() then
+        return true
+    end
+    ShowFishingError("Enable Interact Key in settings to reel in, or right-click the bobber.")
+    return false
+end
+
+castButton:SetScript("PreClick", function(_, _, down)
+    if not down and fishingEnabled and not InCombatLockdown() then
+        CheckInteractKey()
+    end
+end)
 
 fishingButton:SetScript("PreClick", function(self)
     if not fishingEnabled or InCombatLockdown() then
@@ -174,7 +179,7 @@ fishingButton:SetScript("PreClick", function(self)
     end
 
     self:SetAttribute("type", nil)
-    local interactEnabled = EnableInteractKey()
+    local interactEnabled = CheckInteractKey()
     if not IsFishing() then
         if fishingName then
             self:SetAttribute("spell", fishingName)
@@ -184,7 +189,6 @@ fishingButton:SetScript("PreClick", function(self)
     end
 
     if not interactEnabled then
-        ShowFishingError("Enable Interact Key in Options > Gameplay > Controls.")
         return
     end
 
@@ -219,32 +223,64 @@ local function SyncBindings()
     local isFishing = fishingEnabled and IsFishing()
     addon.UpdateFishingAudio(isFishing)
     if not InCombatLockdown() then
-        if isFishing then
-            EnableInteractKey()
-        end
-        UpdateInteractRange(isFishing)
-        local reelLabel = compat.isForever and "Reel In" or "Use bound key"
+        local interact = isFishing and compat.IsInteractKeyEnabled()
+        UpdateInteractRange(interact)
+        local reelLabel = not interact and "Click bobber" or (compat.isForever and "Reel In" or "Use bound key")
         fishingButton:SetText(isFishing and reelLabel or "Cast Fishing")
-        UpdateInteractBindings(isFishing)
+        UpdateInteractBindings(isFishing and { GetBindingKey(binding) } or {})
     end
 end
 
+local modifiers = { ALT = IsAltKeyDown, CTRL = IsControlKeyDown, SHIFT = IsShiftKeyDown, META = IsMetaKeyDown }
+
+local function HeldInput(key)
+    local input = key
+    while true do
+        local modifier, rest = input:match("^(%u+)%-(.+)$")
+        if not modifier then break end
+        local isDown = modifiers[modifier]
+        if not isDown or not isDown() then return end
+        input = rest
+    end
+    return IsKeyDown(input, true) and input or nil
+end
+
+local function CancelReleaseWait()
+    events:SetScript("OnUpdate", nil)
+    waitingForRelease = false
+end
+
 local function WaitForRelease()
-    if not fishingEnabled then
+    if not fishingEnabled or waitingForRelease then
         return
     end
-    -- Reeling can end the channel on key down. Leave the Interact binding
-    -- in place through key up so that release cannot also cast a new line.
+    -- Check the whole chord at channel end. If Ctrl is released before W,
+    -- still wait for W up, but plain movement must never hold Ctrl+W open.
+    local held = {}
+    for _, key in ipairs(interactKeys) do
+        held[key] = HeldInput(key)
+    end
+    UpdateInteractRange(false)
+    if not InCombatLockdown() then
+        fishingButton:SetText("Cast Fishing")
+    end
     waitingForRelease = true
-    events:SetScript("OnUpdate", function(self)
+    events:SetScript("OnUpdate", function()
+        -- Keep only the held overrides through key up, preventing a second cast.
+        local remaining = {}
         for _, key in ipairs(interactKeys) do
-            local input = key:gsub("ALT%-", ""):gsub("CTRL%-", ""):gsub("SHIFT%-", ""):gsub("META%-", "")
-            if IsKeyDown(input, true) then
-                return
+            local input = held[key]
+            if input and IsKeyDown(input, true) then
+                remaining[#remaining + 1] = key
+            else
+                held[key] = nil
             end
         end
-        self:SetScript("OnUpdate", nil)
-        waitingForRelease = false
+        if #remaining > 0 then
+            UpdateInteractBindings(remaining)
+            return
+        end
+        CancelReleaseWait()
         SyncBindings()
     end)
 end
@@ -262,6 +298,9 @@ events:SetScript("OnEvent", function(_, event, slot)
     if event == "UNIT_SPELLCAST_CHANNEL_STOP" or event == "UNIT_SPELLCAST_INTERRUPTED" then
         WaitForRelease()
         return
+    end
+    if event == "UNIT_SPELLCAST_CHANNEL_START" and waitingForRelease and IsFishing() then
+        CancelReleaseWait()
     end
 
     if event == "PLAYER_EQUIPMENT_CHANGED" then
@@ -475,12 +514,14 @@ do
 
     local function GetRecipeKnowledge()
         local guid = UnitGUID("player")
-        if not BankFishingDB or issecretvalue(guid) or not guid then
+        if type(BankFishingDB) ~= "table" or issecretvalue(guid) or not guid then
             return
         end
-        BankFishingDB.cookingKnown = BankFishingDB.cookingKnown or {}
+        if type(BankFishingDB.cookingKnown) ~= "table" then
+            BankFishingDB.cookingKnown = {}
+        end
         local known = BankFishingDB.cookingKnown[guid]
-        if not known then
+        if type(known) ~= "table" then
             known = {}
             BankFishingDB.cookingKnown[guid] = known
         end
@@ -499,27 +540,33 @@ do
         GameTooltip:AddLine(title, 1, 0.82, 0)
     end
 
+    local function RecipeStatus(entry)
+        if entry.known then
+            return "Learned"
+        elseif entry.hasScroll then
+            return "Recipe in bags"
+        elseif entry.known == nil then
+            return "Check recipe"
+        end
+        return entry.scroll and "Recipe missing" or "Visit trainer"
+    end
+
+    local hoveredRecipe
     local function ShowRecipeTooltip(row)
         local entry = row.entry
         if not entry then
             return
         end
+        hoveredRecipe = row
         GameTooltip:SetOwner(row, "ANCHOR_LEFT")
         GameTooltip:SetText(entry.name)
         TooltipSection("Requirements")
         GameTooltip:AddDoubleLine("Cooking skill", tostring(entry.skill), 1, 1, 1, 1, 1, 1)
         GameTooltip:AddDoubleLine("Station", entry.station, 1, 1, 1, 1, 1, 1)
-        local recipeStatus
+        GameTooltip:AddDoubleLine("Recipe", RecipeStatus(entry), 1, 1, 1, 1, 0.80, 0.43)
         if entry.known == nil then
-            recipeStatus = "Open Cooking to check"
-        elseif entry.known then
-            recipeStatus = "Learned"
-        elseif entry.hasScroll then
-            recipeStatus = "Scroll in your bags"
-        else
-            recipeStatus = entry.scroll and "Missing recipe" or "Visit a trainer"
+            GameTooltip:AddLine("Open Cooking to check if you know it.", 1, 1, 1, true)
         end
-        GameTooltip:AddDoubleLine("Recipe", recipeStatus, 1, 1, 1, 1, 0.80, 0.43)
 
         TooltipSection("Ingredients per craft")
         GameTooltip:AddDoubleLine("Ingredient", "In bags / Needed", 0.70, 0.74, 0.74, 0.70, 0.74, 0.74)
@@ -543,6 +590,19 @@ do
         GameTooltip:Show()
     end
 
+    local function OwnsRecipeTooltip(row)
+        return hoveredRecipe == row and (not GameTooltip.IsOwned or GameTooltip:IsOwned(row))
+    end
+
+    local function HideRecipeTooltip(row)
+        if OwnsRecipeTooltip(row) then
+            GameTooltip:Hide()
+        end
+        if hoveredRecipe == row then
+            hoveredRecipe = nil
+        end
+    end
+
     local cookingRows = {}
     for index = 1, 5 do
         local row = CreateFrame("Frame", nil, cooking)
@@ -555,9 +615,8 @@ do
         row.name:SetTextColor(0.20, 0.12, 0.04)
         row.status = MakeLine(row, "GameFontHighlightSmall", 44, -23, 263)
         row:SetScript("OnEnter", ShowRecipeTooltip)
-        row:SetScript("OnLeave", function()
-            GameTooltip:Hide()
-        end)
+        row:SetScript("OnLeave", HideRecipeTooltip)
+        row:SetScript("OnHide", HideRecipeTooltip)
         cookingRows[index] = row
     end
 
@@ -610,8 +669,13 @@ do
         for _, recipe in ipairs(recipes) do
             local id, required, name, scroll, fish, extras, oven = unpack(recipe, 1, 7)
             local learned = known[id]
-            if learned == nil and compat.IsSpellKnown(id) then
+            if type(learned) ~= "boolean" then
+                learned = nil
+            end
+            -- The character can learn a recipe while the add-on is unloaded.
+            if learned ~= true and compat.IsSpellKnown(id) then
                 learned = true
+                known[id] = true
             end
             local fishCount = CountItem(fish)
             local ingredients = { { id = fish, have = fishCount, need = 1 } }
@@ -622,7 +686,7 @@ do
                 ingredients[#ingredients + 1] = { id = itemID, have = have, need = amount }
                 portions = math.min(portions, math.floor(have / amount))
             end
-            local canCook = learned == true and skill >= required and portions > 0
+            local canCook = learned == true and skill ~= nil and skill >= required and portions > 0
             if canCook then
                 ready = ready + 1
             end
@@ -646,16 +710,18 @@ do
             return a.name < b.name
         end)
 
-        cookingSummary:SetText(skill > 0 and ("%s %d / %d  |  %d ready"):format(addon.CookingGuideName, skill, maximum, ready)
-            or (addon.CookingGuideName .. " untrained"))
-        if skill == 0 then
+        if skill == nil then
+            cookingSummary:SetText(addon.CookingGuideName .. " skill unknown")
+            cookingHint:SetText("Open Cooking or expand Secondary Skills to check.")
+        elseif skill == 0 then
+            cookingSummary:SetText(addon.CookingGuideName .. " untrained")
             cookingHint:SetText("Learn Cooking from a trainer to get started.")
-        elseif not known.checked then
-            cookingHint:SetText("Open Cooking to check your learned recipes.")
         else
-            cookingHint:SetText("Hover a recipe for ingredients and requirements.")
+            cookingSummary:SetText(("%s %d / %d  |  %d ready"):format(addon.CookingGuideName, skill, maximum, ready))
+            cookingHint:SetText(known.checked == true and "Hover a recipe for ingredients and requirements."
+                or "Open Cooking to check your learned recipes.")
         end
-        openCooking:SetEnabled(skill > 0)
+        openCooking:SetEnabled(skill ~= 0)
         local pages = math.ceil(#available / #cookingRows)
         page = math.min(math.max(1, page), pages)
         previous:SetEnabled(page > 1)
@@ -674,17 +740,20 @@ do
                     row.status:SetTextColor(0.10, 0.36, 0.13)
                 else
                     local status
-                    if skill < entry.skill then
+                    if skill == nil then
+                        status = "Requires Cooking " .. entry.skill
+                    elseif skill < entry.skill then
                         status = "Needs Cooking " .. entry.skill
                     elseif entry.known ~= true then
-                        status = entry.hasScroll and "Recipe in bags"
-                            or (entry.known == false and (entry.scroll and "Recipe missing" or "Visit trainer")
-                                or "Check recipe")
+                        status = RecipeStatus(entry)
                     else
                         status = entry.fishCount == 0 and "No fish in bags" or "Missing ingredients"
                     end
                     row.status:SetText(status)
                     row.status:SetTextColor(0.52, 0.20, 0.07)
+                end
+                if OwnsRecipeTooltip(row) then
+                    ShowRecipeTooltip(row)
                 end
             end
         end
@@ -733,6 +802,85 @@ do
     local session = { items = {}, total = 0 }
     local history = { items = {}, total = 0 }
     local showingHistory = false
+
+    local function PositiveInteger(value)
+        local number = tonumber(value)
+        if number and number > 0 and number < math.huge and number == math.floor(number) then
+            return number
+        end
+    end
+
+    local function SavedItemID(value)
+        local number = PositiveInteger(value)
+        if number and number <= 2147483647 then
+            return tostring(number)
+        end
+    end
+
+    local function RestoreHistory()
+        if type(BankFishingDB) == "table" then
+            history = BankFishingDB
+        else
+            BankFishingDB = history
+        end
+        if type(history.ui) ~= "table" then
+            history.ui = {}
+        end
+
+        -- Isolate unreadable records without nesting copies of the saved database.
+        local function Preserve(key, value)
+            if type(history.recovery) ~= "table" then
+                history.recovery = {}
+            end
+            history.recovery[key] = value
+        end
+
+        local items, subtotal = {}, 0
+        if type(history.items) == "table" then
+            for key, item in pairs(history.items) do
+                local id = SavedItemID(key)
+                local total = type(item) == "table" and PositiveInteger(item.total)
+                if id and total and (not items[id] or items[id].total < total) then
+                    if items[id] then
+                        Preserve("item:" .. id, items[id])
+                    end
+                    if type(item.name) ~= "string" or item.name == "" then
+                        item.name = C_Item.GetItemNameByID(tonumber(id)) or ("Item #" .. id)
+                    end
+                    item.icon = PositiveInteger(item.icon)
+                    item.total = total
+                    items[id] = item
+                else
+                    Preserve("item:" .. tostring(key), item)
+                end
+            end
+        elseif history.items ~= nil then
+            Preserve("items", history.items)
+        end
+        history.items = items
+        for _, item in pairs(items) do
+            subtotal = subtotal + item.total
+        end
+        -- A valid aggregate can include catches whose individual rows are damaged.
+        history.total = math.max(PositiveInteger(history.total) or 0, subtotal)
+        for _, key in ipairs({ "first", "latest" }) do
+            local entry = history[key]
+            if entry ~= nil then
+                local id = type(entry) == "table" and SavedItemID(entry.id)
+                local quantity = id and PositiveInteger(entry.quantity)
+                if quantity and (type(entry.name) == "string" or items[id]) then
+                    entry.id, entry.quantity = id, quantity
+                    entry.icon = PositiveInteger(entry.icon)
+                    if type(entry.name) ~= "string" then
+                        entry.name = items[id].name
+                    end
+                else
+                    Preserve(key, entry)
+                    history[key] = nil
+                end
+            end
+        end
+    end
 
     local function RefreshStats()
         local view = showingHistory and history or session
@@ -800,16 +948,17 @@ do
     end
     tabs[1]:Disable()
 
-    local function SnapshotFishingLoot()
+    local function SnapshotFishingLoot(changedSlot)
         local fishingLoot = IsFishingLoot()
         if issecretvalue(fishingLoot) or not fishingLoot then
             return
         end
         local count = GetNumLootItems()
-        if issecretvalue(count) then
+        if issecretvalue(count) or not count or issecretvalue(changedSlot)
+            or (changedSlot and (changedSlot < 1 or changedSlot > count)) then
             return
         end
-        for slot = 1, count do
+        for slot = changedSlot or 1, changedSlot or count do
             local link = GetLootSlotLink(slot)
             local id = not issecretvalue(link) and link and link:match("|Hitem:(%d+)")
             if id and pending[slot] ~= false then
@@ -837,20 +986,13 @@ do
     stats:RegisterEvent("ADDON_LOADED")
     stats:RegisterEvent("LOOT_READY")
     stats:RegisterEvent("LOOT_OPENED")
+    stats:RegisterEvent("LOOT_SLOT_CHANGED")
     stats:RegisterEvent("LOOT_SLOT_CLEARED")
     stats:RegisterEvent("LOOT_CLOSED")
     stats:SetScript("OnEvent", function(_, event, slot)
         if event == "ADDON_LOADED" then
             if slot == addonName then
-                if type(BankFishingDB) == "table" and type(BankFishingDB.items) == "table"
-                    and type(BankFishingDB.total) == "number" then
-                    history = BankFishingDB
-                else
-                    BankFishingDB = history
-                end
-                if type(history.ui) ~= "table" then
-                    history.ui = {}
-                end
+                RestoreHistory()
                 uiState = history.ui
                 restorePending = true
                 stats:UnregisterEvent("ADDON_LOADED")
@@ -860,6 +1002,9 @@ do
             return
         elseif event == "LOOT_READY" or event == "LOOT_OPENED" then
             SnapshotFishingLoot()
+        elseif event == "LOOT_SLOT_CHANGED" then
+            -- The link can become readable after LOOT_OPENED. Only a clear counts.
+            SnapshotFishingLoot(slot)
         elseif event == "LOOT_CLOSED" then
             pending = {}
         else
@@ -928,6 +1073,11 @@ end
 
 PositionMinimapButton(defaultMinimapAngle)
 
+Minimap:HookScript("OnSizeChanged", function()
+    local angle = uiState and uiState.minimapAngle
+    PositionMinimapButton(type(angle) == "number" and angle or defaultMinimapAngle)
+end)
+
 local function UpdateMinimapDrag()
     local x, y = GetCursorPosition()
     local centerX, centerY = Minimap:GetCenter()
@@ -964,8 +1114,7 @@ local function SetFishingEnabled(enabled)
     fishingEnabled = enabled
     addon.SetFishingAudioVolume(uiState and uiState.fishingSoundVolume)
     addon.SetFishingAudioEnabled(fishingEnabled and uiState ~= nil and uiState.boostFishingSound == true)
-    waitingForRelease = false
-    events:SetScript("OnUpdate", nil)
+    CancelReleaseWait()
     castButton:SetAttribute("type", fishingEnabled and "spell" or nil)
     fishingButtonHidden = false
     RefreshFishingButton()
@@ -1027,8 +1176,8 @@ instructions:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -12)
 instructions:SetPoint("RIGHT", panel, "RIGHT", -20, 0)
 instructions:SetJustifyH("LEFT")
 instructions:SetText(compat.isForever
-    and "Equip a fishing pole and face the water. Click Cast Fishing, then click Reel In after the splash. The button enables WoW's Interact Key when used. Drag the frame or right-drag any toolbar button to move it."
-    or "Face the water and click Cast Fishing. Bind Cast / Reel In to a key below, then press it after the splash to reel in and again to cast. Drag the frame or right-drag any toolbar button to move it.")
+    and "Equip a pole and enable Interact Key below. Click Cast Fishing, then Reel In after the splash. Drag the frame or right-drag any toolbar button to move it."
+    or "Enable Interact Key and bind Cast / Reel In below. Press it to cast and again after the splash. Drag the frame or right-drag any toolbar button to move it.")
 
 local bindingText = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
 bindingText:SetPoint("TOPLEFT", instructions, "BOTTOMLEFT", 0, -24)
@@ -1266,7 +1415,9 @@ do
     expiryGlow:SetSize(48, 48)
     expiryGlow:Hide()
     local glowRemaining = 0
+    local missingGrace = 2
     local lureExpiresAt
+    local missingSince
     local observedPoleSlot
 
     local function StopLureGlow()
@@ -1277,6 +1428,7 @@ do
 
     local function ResetLureReminder()
         lureExpiresAt = nil
+        missingSince = nil
         observedPoleSlot = nil
         StopLureGlow()
     end
@@ -1301,6 +1453,43 @@ do
             end
         end
         return firstInBags or items[1]
+    end
+
+    -- Resolve automatic choices only when drawing. A bag update must never
+    -- substitute a different item between the player's press and release.
+    local function TrackItem(button, items, setting)
+        local selection = {}
+        local pressed
+        button:HookScript("OnMouseDown", function(_, mouseButton)
+            pressed = mouseButton == "LeftButton" and selection.current or nil
+        end)
+
+        function selection.Refresh()
+            local item = SelectedItem(items, setting)
+            if item ~= selection.current then
+                selection.current = item
+                if GameTooltip.IsOwned and GameTooltip:IsOwned(button) then
+                    button:GetScript("OnEnter")(button)
+                end
+            end
+            return item
+        end
+
+        function selection.ForClick(refresh)
+            local item = selection.current
+            local changed = pressed and pressed ~= item
+            pressed = nil
+            if not changed and item and C_Item.GetItemCount(item.id) > 0 then
+                return item
+            end
+            refresh()
+            if changed or item ~= selection.current then
+                ShowFishingError("Item changed. Check the icon and click again.")
+            else
+                ShowFishingError("No " .. item.name .. " in your bags. Right-click to choose another item.")
+            end
+        end
+        return selection
     end
 
     local legacyMenu
@@ -1337,17 +1526,47 @@ do
         end)
     end
 
-    local function PoleLureTime()
-        return compat.PoleLureTime()
+    local lureSelection = TrackItem(lureButton, lures, "lureID")
+
+    local function RefreshLureTime(poleSlot)
+        local seconds = 0
+        if not fishingEnabled or not lureButton:IsVisible() or not poleSlot then
+            ResetLureReminder()
+        else
+            if poleSlot ~= observedPoleSlot then
+                ResetLureReminder()
+                observedPoleSlot = poleSlot
+            end
+            local now = GetTime()
+            seconds = compat.PoleLureTime()
+            if seconds > 0 then
+                lureExpiresAt = now + seconds
+                missingSince = nil
+                StopLureGlow()
+            elseif lureExpiresAt then
+                -- Brief data gaps use the last deadline for both the timer and
+                -- the click guard. A sustained early loss means removal.
+                missingSince = missingSince or now
+                if now >= lureExpiresAt then
+                    lureExpiresAt, missingSince = nil, nil
+                    LureExpired()
+                elseif now - missingSince < missingGrace then
+                    seconds = math.ceil(lureExpiresAt - now)
+                else
+                    lureExpiresAt, missingSince = nil, nil
+                end
+            end
+        end
+        lureButton:GetNormalTexture():SetDesaturated(seconds == 0)
+        timerText:SetText(seconds > 0 and ("%d:%02d"):format(math.floor(seconds / 60), seconds % 60) or "--")
+        return seconds
     end
 
     local function RefreshLure()
-        local lure = SelectedItem(lures, "lureID")
-        local seconds = PoleLureTime()
+        local lure = lureSelection.Refresh()
         local count = C_Item.GetItemCount(lure.id)
-        local texture = lureButton:GetNormalTexture()
-        texture:SetTexture(C_Item.GetItemIconByID(lure.id) or 134400)
-        texture:SetDesaturated(seconds == 0)
+        lureButton:GetNormalTexture():SetTexture(C_Item.GetItemIconByID(lure.id) or 134400)
+        RefreshLureTime(compat.GetFishingPoleSlot())
         countText:SetText(tostring(count))
         if count == 0 then
             countText:SetTextColor(1, 0.25, 0.2)
@@ -1356,26 +1575,6 @@ do
         else
             countText:SetTextColor(1, 1, 1)
         end
-        timerText:SetText(seconds > 0 and ("%d:%02d"):format(math.floor(seconds / 60), seconds % 60) or "--")
-
-        local poleSlot = compat.GetFishingPoleSlot()
-        if not fishingEnabled or not lureButton:IsVisible() or not poleSlot then
-            ResetLureReminder()
-            return
-        end
-        if poleSlot ~= observedPoleSlot then
-            ResetLureReminder()
-            observedPoleSlot = poleSlot
-        end
-        if seconds > 0 then
-            lureExpiresAt = GetTime() + seconds
-            StopLureGlow()
-        elseif lureExpiresAt and GetTime() >= lureExpiresAt then
-            -- Zero can also mean temporarily unavailable enchant data. Wait for
-            -- the observed deadline before treating a missing timer as expiry.
-            lureExpiresAt = nil
-            LureExpired()
-        end
     end
 
     lureButton:SetScript("PreClick", function(self, button)
@@ -1383,7 +1582,11 @@ do
             return
         end
         self:SetAttribute("type1", nil)
-        if not FishingPoleEquipped() then
+        if not fishingEnabled or not self:IsVisible() then
+            return
+        end
+        local poleSlot = compat.GetFishingPoleSlot()
+        if not poleSlot then
             ShowFishingError("Equip a fishing pole first.")
             return
         end
@@ -1391,16 +1594,15 @@ do
             ShowFishingError("Reel in before applying a lure.")
             return
         end
-        if PoleLureTime() > 0 then
+        if RefreshLureTime(poleSlot) > 0 then
             ShowFishingError("Your pole already has an active lure.")
             return
         end
-        local lure = SelectedItem(lures, "lureID")
-        if C_Item.GetItemCount(lure.id) == 0 then
-            ShowFishingError("No " .. lure.name .. " in your bags. Right-click to choose another lure.")
+        local lure = lureSelection.ForClick(RefreshLure)
+        if not lure then
             return
         end
-        self:SetAttribute("macrotext1", ("/stopmacro [combat]\n/use item:%d\n/use %d"):format(lure.id, compat.GetFishingPoleSlot()))
+        self:SetAttribute("macrotext1", ("/stopmacro [combat]\n/use item:%d\n/use %d"):format(lure.id, poleSlot))
         self:SetAttribute("type1", "macro")
     end)
 
@@ -1415,9 +1617,11 @@ do
     end)
 
     lureButton:SetScript("OnEnter", function(self)
+        if not lureSelection.current then
+            return
+        end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        local lure = SelectedItem(lures, "lureID")
-        GameTooltip:SetItemByID(lure.id)
+        GameTooltip:SetItemByID(lureSelection.current.id)
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("Left-click to apply the selected lure.", 1, 1, 1)
         GameTooltip:AddLine("Right-click to choose a lure.", 1, 1, 1)
@@ -1508,6 +1712,7 @@ do
 
     local kitCount = campfireButton:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     kitCount:SetPoint("BOTTOMRIGHT", -2, 1)
+    local campSelection = TrackItem(campfireButton, campItems, "campfireKitID")
 
     local function RefreshCampfire()
         if not compat.isForever then
@@ -1515,7 +1720,7 @@ do
             campfireButton:GetNormalTexture():SetDesaturated(not compat.IsSpellKnown(818))
             return
         end
-        local item = SelectedItem(campItems, "campfireKitID")
+        local item = campSelection.Refresh()
         local count = C_Item.GetItemCount(item.id)
         local texture = campfireButton:GetNormalTexture()
         texture:SetTexture(C_Item.GetItemIconByID(item.id) or 135805)
@@ -1528,6 +1733,9 @@ do
             return
         end
         self:SetAttribute("type1", nil)
+        if not fishingEnabled or not self:IsVisible() then
+            return
+        end
         if IsFishing() then
             ShowFishingError("Reel in before placing a camp item.")
             return
@@ -1537,9 +1745,8 @@ do
             self:SetAttribute("type1", "spell")
             return
         end
-        local item = SelectedItem(campItems, "campfireKitID")
-        if C_Item.GetItemCount(item.id) == 0 then
-            ShowFishingError("No " .. item.name .. " in your bags.")
+        local item = campSelection.ForClick(RefreshCampfire)
+        if not item then
             return
         end
         self:SetAttribute("macrotext1", ("/stopmacro [combat]\n/use item:%d"):format(item.id))
@@ -1557,6 +1764,9 @@ do
     end)
 
     campfireButton:SetScript("OnEnter", function(self)
+        if compat.isForever and not campSelection.current then
+            return
+        end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if not compat.isForever then
             GameTooltip:SetText("Campfire")
@@ -1565,7 +1775,7 @@ do
             GameTooltip:Show()
             return
         end
-        GameTooltip:SetItemByID(SelectedItem(campItems, "campfireKitID").id)
+        GameTooltip:SetItemByID(campSelection.current.id)
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("Left-click to place the selected item.", 1, 1, 1)
         GameTooltip:AddLine("Right-click to choose a camp item.", 1, 1, 1)

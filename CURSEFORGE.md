@@ -4,7 +4,7 @@ A simple fishing companion that keeps your cast button, lures, catch stats and s
 
 ## Fishing made simple
 
-Equip a fishing pole and face the water. On Forever, click **Cast Fishing**, wait for the splash, then click again to reel in. Each cast and catch needs its own click or key press.
+Equip a fishing pole and face the water. Right-click the minimap icon and tick **Enable Interact Key** if you want to reel in through the addon. Fishing leaves this preference alone. On Forever, click **Cast Fishing**, wait for the splash, then click again to reel in. Each cast and catch needs its own click or key press.
 
 Assign **Bait to Plate: Cast / Reel In** under **Keybindings > AddOns**. On Retail and other Classic clients, use this keybinding or right-click the bobber to catch. Their on-screen button casts. WoW's Auto Loot can collect your catch.
 
@@ -58,7 +58,7 @@ Your previous sound settings return when fishing ends or is interrupted, combat 
 - **Right-drag the fishing button** or **drag the journal** to reposition them. Positions and the on/off preference are saved.
 - Extract the **BankFishing** folder into your client's **Interface/AddOns** folder, enable Bait to Plate, then `/reload` after updates.
 
-## v0.9.9 compatibility
+## v0.10.2 compatibility
 
 | Client | Version |
 | --- | --- |

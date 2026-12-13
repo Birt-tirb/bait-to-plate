@@ -1,4 +1,4 @@
-Bait to Plate 0.10.1
+Bait to Plate 0.10.2
 Release for current official WoW clients:
 Forever 1.60.1, Retail 12.1.5, Classic Era 1.15.9, TBC Anniversary 2.5.6,
 Mists of Pandaria Classic 5.5.4, and Wrath Titan Reforged 3.80.2.
@@ -11,8 +11,9 @@ Install
    inside the WoW client folder you play.
 2. Enable Bait to Plate in the AddOns list for that client.
 3. Type /baittoplate or open Options > AddOns > Bait to Plate.
-   The on-screen button enables WoW's Interact Key when used. Turn on
-   Auto Loot if you want the game to collect the catch for you.
+   Tick Enable Interact Key to reel in with the addon. Bait to Plate
+   leaves this preference alone when you cast. If you prefer to keep
+   it off, right-click the bobber. Auto Loot is optional.
 4. Learn Fishing and face fishable water. Assign Bait to Plate:
    Cast / Reel In in Keybindings > AddOns. Press it to cast, wait for
    the splash, then press it again to catch.
@@ -114,6 +115,7 @@ positions, the icon position, and the minimap on/off setting are saved.
 
 If the button casts but does not reel in
 
+Check Enable Interact Key in Bait to Plate settings or WoW's Controls.
 The game must select an in-range bobber for the button to reel in.
 Face the bobber and try again after the splash. You can always
 right-click the bobber directly, including if the client restricts

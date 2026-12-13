@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.10.2 (13 December 2026)
+
+- Fixed a case where a bag change could make the lure or camp button use a different item from the one shown. A brief gap in lure timing data now keeps the timer and application check in sync.
+- Improved recovery of incomplete catch history and preferences. Catches with late item links can now be counted when looted.
+- Fixed Reel In lingering when a movement key overlaps a modified shortcut. Fishing no longer switches on WoW's Interact Key. Enable it in settings to reel in through the addon, or right-click the bobber.
+- Available fishing pools stay visible while missing map data loads. Only unresolved points are retried. The minimap icon follows the rim when the map is resized.
+- Cooking now refreshes learned recipes and open tooltips correctly. A collapsed Classic skill list no longer automatically marks Cooking as untrained.
+- The splash boost rolls back incomplete sound changes and retries failed restores without overwriting manual edits.
+
 ## v0.10.1 (12 December 2026)
 
 - Clarified the existing pool-pin setting as "Show fishing pool pins on minimap". Untick it to hide the addon's pins immediately; the saved choice leaves fishing controls and catch tracking available.
