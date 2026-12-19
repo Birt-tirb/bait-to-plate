@@ -1,4 +1,4 @@
-Bait to Plate 0.10.2
+Bait to Plate 0.10.3
 Release for current official WoW clients:
 Forever 1.60.1, Retail 12.1.5, Classic Era 1.15.9, TBC Anniversary 2.5.6,
 Mists of Pandaria Classic 5.5.4, and Wrath Titan Reforged 3.80.2.
@@ -20,6 +20,11 @@ Install
    In Forever, the on-screen button also casts and reels in. On other
    clients it casts, and you use the keybinding or right-click the bobber
    to catch.
+
+On Forever, Bait to Plate temporarily lets Interact look for the bobber
+while you have an NPC selected. If Interact still points elsewhere,
+clear your target or right-click the bobber directly.
+Type /baittoplate check to see the last Reel In check in your local chat.
 
 Classic and Forever controls appear when a fishing pole is equipped.
 Retail controls appear once Fishing is learned, with fishing equipment

@@ -255,7 +255,8 @@ function Compat.IsInteractKeyEnabled()
         return setting:GetValue()
     end
     local value = GetCVarValue("SoftTargetInteract")
-    return not Compat.IsSecret(value) and (tonumber(value) or 0) > 0
+    local mode = not Compat.IsSecret(value) and tonumber(value)
+    return mode == 2 or mode == 3 -- Mode 1 is gamepad only.
 end
 
 function Compat.GetNativeInteractName()
@@ -275,37 +276,79 @@ function Compat.GetNativeInteractName()
     end
 end
 
-function Compat.CanReachBobber()
-    local guid = UnitGUID("softinteract")
-    if Compat.IsSecret(guid) or type(guid) ~= "string"
-        or guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-") ~= "35591" then
-        return false
-    end
-    if not UnitIsInInteractRange then
-        return false
-    end
-    local inRange = UnitIsInInteractRange("softinteract")
-    return not Compat.IsSecret(inRange) and inRange == true
+local function HasSelectedTarget()
+    local selected = UnitExists and UnitExists("target")
+    return not Compat.IsSecret(selected) and selected == true
 end
 
-local temporaryRange
-function Compat.UpdateInteractRange(isFishing)
+function Compat.CanReachBobber()
+    -- The native button resolves pending pet commands before interactions.
+    if C_PetInfo and C_PetInfo.IsPetOrderMoveToPending and C_PetInfo.IsPetOrderMoveToPending() then
+        return false, "Cancel the pending pet command before reeling in."
+    end
+    local guid = UnitGUID("softinteract")
+    if Compat.IsSecret(guid) then
+        return false, "Can't verify the bobber. Right-click it to reel in."
+    end
+    if type(guid) ~= "string" or guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-") ~= "35591" then
+        if HasSelectedTarget() then
+            return false, "Clear your selected target and face the bobber, or right-click the bobber."
+        elseif guid then
+            return false, "Interact is pointing at something else. Right-click the bobber."
+        end
+        return false, "No bobber targeted. Face the bobber or right-click it."
+    end
+    local inRange = UnitIsInInteractRange and UnitIsInInteractRange("softinteract")
+    if Compat.IsSecret(inRange) or type(inRange) ~= "boolean" then
+        return false, "Can't check bobber range. Right-click the bobber."
+    end
+    if not inRange then
+        return false, "Bobber out of range. Move closer to the water before casting again."
+    end
+    return true
+end
+
+local applied = {}
+local function NumericCVar(name)
+    local value = GetCVarValue(name)
+    if not Compat.IsSecret(value) then return tonumber(value) end
+end
+
+function Compat.InteractTargetingStatus()
+    local range = NumericCVar("SoftTargetInteractRange")
+    local status = "Targeting range " .. (range or "unknown") .. "."
+    if not Compat.isForever or not HasSelectedTarget() then return status end
+    local independent = NumericCVar("SoftTargetMatchLocked") == 0 and NumericCVar("SoftTargetWithLocked") == 2
+    return status .. (independent and " Separate targeting on." or " Selected target may take priority.")
+end
+
+local function TemporarySetting(name, enabled, desired)
+    if not enabled and not applied[name] then return end
+    local current = NumericCVar(name)
+    if not enabled then
+        -- Leave a newer override from another addon alone.
+        if current ~= applied[name] or pcall(C_CVar.RemoveTempCVar, name) then
+            applied[name] = nil
+        end
+    elseif not applied[name] and current and current ~= desired then
+        if name == "SoftTargetInteractRange" and current > desired then return end
+        -- A successful Lua call can still be ignored by the client.
+        if pcall(C_CVar.SetTempCVar, name, tostring(desired)) and NumericCVar(name) == desired then
+            applied[name] = desired
+        end
+    end
+end
+
+function Compat.UpdateInteractTargeting(isFishing)
     if not C_CVar or not C_CVar.SetTempCVar or not C_CVar.RemoveTempCVar then
         return
     end
-    local value = GetCVarValue("SoftTargetInteractRange")
-    local range = not Compat.IsSecret(value) and tonumber(value)
-    if isFishing then
-        if not temporaryRange and range and range < 60
-            and pcall(C_CVar.SetTempCVar, "SoftTargetInteractRange", "60") then
-            temporaryRange = tonumber(GetCVarValue("SoftTargetInteractRange"))
-        end
-    elseif temporaryRange then
-        local applied = temporaryRange
-        temporaryRange = nil
-        if range == applied then
-            C_CVar.RemoveTempCVar("SoftTargetInteractRange")
-        end
+    TemporarySetting("SoftTargetInteractRange", isFishing, 60)
+    if Compat.isForever then
+        -- Allow a separate interact target without clearing the player's NPC.
+        local separateTarget = isFishing and HasSelectedTarget()
+        TemporarySetting("SoftTargetWithLocked", separateTarget, 2)
+        TemporarySetting("SoftTargetMatchLocked", separateTarget, 0)
     end
 end
 

@@ -21,7 +21,9 @@ Extract the included `BankFishing` folder into `Interface/AddOns` inside the WoW
 
 For button or keybind reeling, tick **Enable Interact Key** in Bait to Plate settings. Since v0.10.2, fishing leaves your Interact Key preference alone. You can always right-click the bobber.
 
-Client manifests cover Forever 1.60.1, Retail 12.1.5, Classic Era 1.15.9, TBC Anniversary 2.5.6, Mists Classic 5.5.4 and Wrath Titan Reforged 3.80.2. The settings UI was checked in-game on Forever. Cross-client checks use simulated APIs, and Retail and Classic ports still need in-game testing.
+On Forever, you can keep an NPC selected while reeling in. Your targeting settings return when fishing ends. If you miss a catch, type `/baittoplate check` for a local report on your last Reel In click.
+
+Client manifests cover Forever 1.60.1, Retail 12.1.5, Classic Era 1.15.9, TBC Anniversary 2.5.6, Mists Classic 5.5.4 and Wrath Titan Reforged 3.80.2. The settings and Reel In targeting fix were tested in-game on Forever. Cross-client checks use simulated APIs, and Retail and Classic ports still need in-game testing.
 
 Left-click the minimap icon to show or hide the fishing controls. Hiding them also closes the journal; use the toolbar logo to open it again. Right-click the minimap icon to open settings, or right-drag it to move it. You can also type `/baittoplate` to open settings. The addon retains the `BankFishing` folder name so WoW can find existing catch history and preferences.
 

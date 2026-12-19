@@ -147,14 +147,7 @@ local function RefreshFishingButton()
         and uiState.showFishingPools ~= false and poleEquipped)
 end
 
-local function GetNativeInteractName()
-    return compat.GetNativeInteractName()
-end
-
-local function CanReachBobber()
-    return compat.CanReachBobber()
-end
-
+local lastReelCheck
 local function ShowFishingError(message)
     UIErrorsFrame:AddMessage(displayName .. ": " .. message, 1, 0.82, 0)
 end
@@ -189,16 +182,20 @@ fishingButton:SetScript("PreClick", function(self)
     end
 
     if not interactEnabled then
+        lastReelCheck = "Interact Key disabled."
         return
     end
 
-    local interactName = GetNativeInteractName()
+    local interactName = compat.GetNativeInteractName()
     if not interactName then
+        lastReelCheck = "On-screen interaction unavailable."
         ShowFishingError("Press your bound Cast / Reel In key or right-click the bobber.")
         return
     end
-    if not CanReachBobber() or (C_PetInfo and C_PetInfo.IsPetOrderMoveToPending and C_PetInfo.IsPetOrderMoveToPending()) then
-        ShowFishingError("No in-range bobber selected. Face it or right-click it to reel in.")
+    local canReel, reason = compat.CanReachBobber()
+    lastReelCheck = (reason or "Bobber in range.") .. " " .. compat.InteractTargetingStatus()
+    if not canReel then
+        ShowFishingError(reason)
         return
     end
 
@@ -215,16 +212,12 @@ function addon.ToggleFishingButton()
     end
 end
 
-local function UpdateInteractRange(isFishing)
-    compat.UpdateInteractRange(isFishing)
-end
-
 local function SyncBindings()
     local isFishing = fishingEnabled and IsFishing()
     addon.UpdateFishingAudio(isFishing)
     if not InCombatLockdown() then
         local interact = isFishing and compat.IsInteractKeyEnabled()
-        UpdateInteractRange(interact)
+        compat.UpdateInteractTargeting(interact)
         local reelLabel = not interact and "Click bobber" or (compat.isForever and "Reel In" or "Use bound key")
         fishingButton:SetText(isFishing and reelLabel or "Cast Fishing")
         UpdateInteractBindings(isFishing and { GetBindingKey(binding) } or {})
@@ -250,6 +243,21 @@ local function CancelReleaseWait()
     waitingForRelease = false
 end
 
+-- Channel information and temporary targeting settings can lag the start
+-- event. Recheck once on the next frame, independently of a held reel key.
+local channelCheck = CreateFrame("Frame")
+local function CancelChannelCheck()
+    channelCheck:SetScript("OnUpdate", nil)
+end
+
+local function RecheckChannel()
+    CancelChannelCheck()
+    if fishingEnabled and not InCombatLockdown() and IsFishing() then
+        CancelReleaseWait()
+        SyncBindings()
+    end
+end
+
 local function WaitForRelease()
     if not fishingEnabled or waitingForRelease then
         return
@@ -260,7 +268,7 @@ local function WaitForRelease()
     for _, key in ipairs(interactKeys) do
         held[key] = HeldInput(key)
     end
-    UpdateInteractRange(false)
+    compat.UpdateInteractTargeting(false)
     if not InCombatLockdown() then
         fishingButton:SetText("Cast Fishing")
     end
@@ -291,16 +299,26 @@ events:SetScript("OnEvent", function(_, event, slot)
             SavePosition(frame, key)
         end
     end
-    if event == "PLAYER_LOGOUT" or event == "PLAYER_REGEN_DISABLED" then
-        UpdateInteractRange(false)
+    if event == "PLAYER_LOGOUT" or event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_REGEN_DISABLED" then
+        CancelChannelCheck()
+        if event ~= "PLAYER_REGEN_DISABLED" then CancelReleaseWait() end
+        compat.UpdateInteractTargeting(false)
         return
     end
     if event == "UNIT_SPELLCAST_CHANNEL_STOP" or event == "UNIT_SPELLCAST_INTERRUPTED" then
+        CancelChannelCheck()
         WaitForRelease()
         return
     end
-    if event == "UNIT_SPELLCAST_CHANNEL_START" and waitingForRelease and IsFishing() then
-        CancelReleaseWait()
+    if event == "PLAYER_TARGET_CHANGED" then
+        if fishingEnabled and not waitingForRelease and not InCombatLockdown() and IsFishing() then
+            compat.UpdateInteractTargeting(compat.IsInteractKeyEnabled())
+        end
+        return
+    end
+    if event == "UNIT_SPELLCAST_CHANNEL_START" and fishingEnabled and not InCombatLockdown() then
+        channelCheck:SetScript("OnUpdate", RecheckChannel)
+        if waitingForRelease and IsFishing() then CancelReleaseWait() end
     end
 
     if event == "PLAYER_EQUIPMENT_CHANGED" then
@@ -338,6 +356,8 @@ end)
 
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("PLAYER_LEAVING_WORLD")
+if compat.isForever then events:RegisterEvent("PLAYER_TARGET_CHANGED") end
 events:RegisterEvent("PLAYER_LOGOUT")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -1112,6 +1132,7 @@ end)
 
 local function SetFishingEnabled(enabled)
     fishingEnabled = enabled
+    CancelChannelCheck()
     addon.SetFishingAudioVolume(uiState and uiState.fishingSoundVolume)
     addon.SetFishingAudioEnabled(fishingEnabled and uiState ~= nil and uiState.boostFishingSound == true)
     CancelReleaseWait()
@@ -1210,6 +1231,9 @@ local function CreateSettingCheckbox(label, variable)
         local setting = Settings and Settings.GetSetting and Settings.GetSetting(variable)
         if setting then
             setting:SetValue(self:GetChecked())
+            if variable == "PROXY_ENABLE_INTERACT" and not waitingForRelease and not InCombatLockdown() then
+                SyncBindings()
+            end
         end
         Refresh()
     end)
@@ -1347,7 +1371,11 @@ end
 panel:SetScript("OnShow", Refresh)
 panel:RegisterEvent("UPDATE_BINDINGS")
 panel:RegisterEvent("CVAR_UPDATE")
-panel:SetScript("OnEvent", function(self)
+panel:SetScript("OnEvent", function(self, event, name)
+    if event == "CVAR_UPDATE" and not issecretvalue(name) and name == "SoftTargetInteract"
+        and fishingEnabled and not waitingForRelease and not InCombatLockdown() and IsFishing() then
+        SyncBindings()
+    end
     if self:IsVisible() then
         Refresh()
     end
@@ -1362,6 +1390,12 @@ SLASH_BANKFISHING1 = "/bankfishing"
 SLASH_BANKFISHING2 = "/reelandrecord"
 SLASH_BANKFISHING3 = "/baittoplate"
 SlashCmdList.BANKFISHING = function(message)
+    if message == "check" then
+        print(displayName .. " - Interact Key " .. (compat.IsInteractKeyEnabled() and "on. " or "off. ")
+            .. compat.InteractTargetingStatus())
+        print("Last Reel In click - " .. (lastReelCheck or "No click since login or reload."))
+        return
+    end
     if message == "button" then
         addon.ToggleFishingButton()
         return

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.10.3 (19 December 2026)
+
+- Fixed a false out-of-range warning in WoW Forever when an NPC was selected. You can keep the NPC selected while reeling in. Your targeting settings return when fishing ends.
+- Reel In now explains when WoW is targeting something else or the bobber is out of range. Type `/baittoplate check` to see what happened on your last Reel In click.
+- Fixed a delay switching to Reel In when WoW reports a cast late or you enable Interact Key during a cast.
+
+The targeting fix was tested in-game on Forever. Other clients passed simulated checks.
+
 ## v0.10.2 (13 December 2026)
 
 - Fixed a case where a bag change could make the lure or camp button use a different item from the one shown. A brief gap in lure timing data now keeps the timer and application check in sync.

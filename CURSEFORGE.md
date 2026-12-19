@@ -58,7 +58,9 @@ Your previous sound settings return when fishing ends or is interrupted, combat 
 - **Right-drag the fishing button** or **drag the journal** to reposition them. Positions and the on/off preference are saved.
 - Extract the **BankFishing** folder into your client's **Interface/AddOns** folder, enable Bait to Plate, then `/reload` after updates.
 
-## v0.10.2 compatibility
+If you have an NPC selected in Forever, you can keep it selected while you reel in. If WoW still targets something else, right-click the bobber. Type `/baittoplate check` to see what happened on your last Reel In click.
+
+## v0.10.3 compatibility
 
 | Client | Version |
 | --- | --- |
@@ -69,4 +71,4 @@ Your previous sound settings return when fishing ends or is interrupted, combat 
 | Mists of Pandaria Classic | 5.5.4 |
 | Wrath Titan Reforged | 3.80.2 |
 
-The settings UI was checked in-game on Forever. Other client ports passed simulated API checks and still need in-game testing.
+The settings and Reel In targeting fix were tested in-game on Forever. Other clients passed simulated checks and still need in-game testing.
