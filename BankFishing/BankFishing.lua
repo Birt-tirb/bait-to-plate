@@ -381,19 +381,21 @@ do
     stats:SetDontSavePosition(true)
     stats:EnableMouse(true)
     stats:RegisterForDrag("LeftButton")
-    stats:SetScript("OnDragStart", function(self)
-        self.journalMoving = false
+    local function StartJournalDrag()
+        stats.journalMoving = false
         if not InCombatLockdown() then
-            self:StartMoving()
-            self.journalMoving = true
+            stats:StartMoving()
+            stats.journalMoving = true
         end
-    end)
-    stats:SetScript("OnDragStop", function(self)
-        if self.journalMoving then
-            SavePosition(self, "statsWindow")
+    end
+    local function StopJournalDrag()
+        if stats.journalMoving then
+            SavePosition(stats, "statsWindow")
         end
-        self.journalMoving = false
-    end)
+        stats.journalMoving = false
+    end
+    stats:SetScript("OnDragStart", StartJournalDrag)
+    stats:SetScript("OnDragStop", StopJournalDrag)
     stats:SetBackdrop({
         bgFile = "Interface\\Buttons\\WHITE8X8",
         edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
@@ -480,11 +482,14 @@ do
     local totalMetric = MakeMetric(18, "FISH & OTHER CATCHES")
     local typesMetric = MakeMetric(185, "CATCH TYPES")
     local function MakeCatchLine(y, label)
-        local icon = MakeIcon(dashboard, 21, y, 24)
-        local caption = MakeLine(dashboard, "GameFontNormalSmall", 54, y - 6, 48)
+        local row = CreateFrame("Frame", nil, dashboard)
+        row:SetPoint("TOPLEFT", 18, y)
+        row:SetSize(324, 24)
+        local icon = MakeIcon(row, 3, 0, 24)
+        local caption = MakeLine(row, "GameFontNormalSmall", 36, -6, 48)
         caption:SetText(label)
-        local value = MakeLine(dashboard, "GameFontHighlight", 105, y - 5, 234)
-        return { icon = icon, value = value }
+        local value = MakeLine(row, "GameFontHighlight", 87, -5, 234)
+        return { frame = row, icon = icon, value = value }
     end
     local latest = MakeCatchLine(-181, "Latest")
     local first = MakeCatchLine(-213, "First")
@@ -527,6 +532,10 @@ do
     local recipes = addon.CookingRecipes
     local ingredientNames = addon.CookingIngredientNames
     local recipeSources = addon.CookingRecipeSources
+    local recipeByCatch = {}
+    for _, recipe in ipairs(recipes) do
+        recipeByCatch[recipe[5]] = recipe
+    end
 
     local function GetCookingSkill()
         return compat.GetCookingSkill()
@@ -571,13 +580,26 @@ do
         return entry.scroll and "Recipe missing" or "Visit trainer"
     end
 
-    local hoveredRecipe
+    local hoveredRow
+    local function OwnsTooltip(row)
+        return hoveredRow == row and (not GameTooltip.IsOwned or GameTooltip:IsOwned(row))
+    end
+
+    local function HideTooltip(row)
+        if OwnsTooltip(row) then
+            GameTooltip:Hide()
+        end
+        if hoveredRow == row then
+            hoveredRow = nil
+        end
+    end
+
     local function ShowRecipeTooltip(row)
         local entry = row.entry
         if not entry then
             return
         end
-        hoveredRecipe = row
+        hoveredRow = row
         GameTooltip:SetOwner(row, "ANCHOR_LEFT")
         GameTooltip:SetText(entry.name)
         TooltipSection("Requirements")
@@ -610,19 +632,6 @@ do
         GameTooltip:Show()
     end
 
-    local function OwnsRecipeTooltip(row)
-        return hoveredRecipe == row and (not GameTooltip.IsOwned or GameTooltip:IsOwned(row))
-    end
-
-    local function HideRecipeTooltip(row)
-        if OwnsRecipeTooltip(row) then
-            GameTooltip:Hide()
-        end
-        if hoveredRecipe == row then
-            hoveredRecipe = nil
-        end
-    end
-
     local cookingRows = {}
     for index = 1, 5 do
         local row = CreateFrame("Frame", nil, cooking)
@@ -635,8 +644,8 @@ do
         row.name:SetTextColor(0.20, 0.12, 0.04)
         row.status = MakeLine(row, "GameFontHighlightSmall", 44, -23, 263)
         row:SetScript("OnEnter", ShowRecipeTooltip)
-        row:SetScript("OnLeave", HideRecipeTooltip)
-        row:SetScript("OnHide", HideRecipeTooltip)
+        row:SetScript("OnLeave", HideTooltip)
+        row:SetScript("OnHide", HideTooltip)
         cookingRows[index] = row
     end
 
@@ -673,20 +682,18 @@ do
         GameTooltip:Hide()
     end)
 
-    local page = 1
-    local function RefreshCooking()
-        local skill, maximum = GetCookingSkill()
+    -- Share the same character, skill and bag checks between the Cooking
+    -- list and a single hovered catch. Counts live only for this refresh.
+    local function RecipeReader(skill)
         local known = GetRecipeKnowledge() or {}
-        local available = {}
         local bagCounts = {}
-        local ready = 0
         local function CountItem(itemID)
             if not bagCounts[itemID] then
                 bagCounts[itemID] = C_Item.GetItemCount(itemID, false, false, false, false)
             end
             return bagCounts[itemID]
         end
-        for _, recipe in ipairs(recipes) do
+        local function ReadRecipe(recipe)
             local id, required, name, scroll, fish, extras, oven = unpack(recipe, 1, 7)
             local learned = known[id]
             if type(learned) ~= "boolean" then
@@ -706,16 +713,26 @@ do
                 ingredients[#ingredients + 1] = { id = itemID, have = have, need = amount }
                 portions = math.min(portions, math.floor(have / amount))
             end
-            local canCook = learned == true and skill ~= nil and skill >= required and portions > 0
-            if canCook then
-                ready = ready + 1
-            end
-            available[#available + 1] = {
+            return {
                 id = id, skill = required, name = name, fish = fish, fishCount = fishCount,
-                ingredients = ingredients, portions = portions, canCook = canCook, known = learned,
+                ingredients = ingredients, portions = portions, known = learned,
+                canCook = learned == true and skill ~= nil and skill >= required and portions > 0,
                 scroll = scroll, hasScroll = learned ~= true and scroll and CountItem(scroll) > 0,
-                station = oven and "an Iron Oven" or "a cooking fire",
+                oven = oven, station = oven and "an Iron Oven" or "a cooking fire",
             }
+        end
+        return ReadRecipe, known.checked
+    end
+
+    local page = 1
+    local function RefreshCooking()
+        local skill, maximum = GetCookingSkill()
+        local readRecipe, checked = RecipeReader(skill)
+        local available, ready = {}, 0
+        for _, recipe in ipairs(recipes) do
+            local entry = readRecipe(recipe)
+            available[#available + 1] = entry
+            if entry.canCook then ready = ready + 1 end
         end
         table.sort(available, function(a, b)
             if a.canCook ~= b.canCook then
@@ -738,7 +755,7 @@ do
             cookingHint:SetText("Learn Cooking from a trainer to get started.")
         else
             cookingSummary:SetText(("%s %d / %d  |  %d ready"):format(addon.CookingGuideName, skill, maximum, ready))
-            cookingHint:SetText(known.checked == true and "Hover a recipe for ingredients and requirements."
+            cookingHint:SetText(checked == true and "Hover a recipe for ingredients and requirements."
                 or "Open Cooking to check your learned recipes.")
         end
         openCooking:SetEnabled(skill ~= 0)
@@ -772,12 +789,99 @@ do
                     row.status:SetText(status)
                     row.status:SetTextColor(0.52, 0.20, 0.07)
                 end
-                if OwnsRecipeTooltip(row) then
+                if OwnsTooltip(row) then
                     ShowRecipeTooltip(row)
                 end
             end
         end
     end
+
+    local session = { items = {}, total = 0 }
+    local history = { items = {}, total = 0 }
+    local showingHistory = false
+
+    local readyColor = { 0.58, 0.88, 0.71 }
+    local missingColor = { 1, 0.58, 0.40 }
+    local function AddCatchRecipe(entry, skill)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddDoubleLine(entry.name, entry.oven and "Iron Oven" or "", 1, 0.82, 0, 1, 0.82, 0)
+        local trained = skill ~= nil and skill >= entry.skill
+        local requirement = trained and ("Cooking " .. entry.skill) or ("Needs Cooking " .. entry.skill)
+        if skill == nil then requirement = "Requires Cooking " .. entry.skill end
+        local status = RecipeStatus(entry)
+        if entry.known == nil and not entry.hasScroll then
+            status = skill == 0 and "Untrained" or "Open Cooking to check"
+        end
+        GameTooltip:AddDoubleLine(requirement, status, 1, trained and 1 or 0.65, trained and 1 or 0.4,
+            unpack(entry.known and readyColor or missingColor))
+        if trained and entry.known then
+            GameTooltip:AddDoubleLine("Can cook now", tostring(entry.portions), 1, 1, 1,
+                unpack(entry.canCook and readyColor or missingColor))
+        end
+
+        -- The Cooking tab lists ingredients for one craft. Here, show what
+        -- is missing to finish the fish in the player's bags.
+        local label = entry.fishCount == 1 and "Missing" or ("For all " .. entry.fishCount)
+        for index = 2, #entry.ingredients do
+            local item = entry.ingredients[index]
+            local missing = entry.fishCount * item.need - item.have
+            if missing > 0 then
+                local name = C_Item.GetItemNameByID(item.id) or ingredientNames[item.id]
+                GameTooltip:AddDoubleLine(label, ("%d more %s"):format(missing, name), 1, 1, 1, unpack(missingColor))
+                label = ""
+            end
+        end
+    end
+
+    local function ShowCatchTooltip(row)
+        local catch = row.catch
+        if not catch or stats.journalMoving then
+            HideTooltip(row)
+            return
+        end
+        local id = tonumber(catch.id)
+        local recipe = recipeByCatch[id]
+        local entry, skill
+        if recipe then
+            skill = GetCookingSkill()
+            local readRecipe = RecipeReader(skill)
+            entry = readRecipe(recipe)
+        end
+        local count = entry and entry.fishCount or C_Item.GetItemCount(id, false, false, false, false)
+        local item = (showingHistory and history or session).items[catch.id]
+        hoveredRow = row
+        GameTooltip:SetOwner(row, "ANCHOR_LEFT")
+        GameTooltip:SetText(catch.name)
+        if item then
+            GameTooltip:AddDoubleLine(showingHistory and "Caught all-time" or "Caught this session",
+                tostring(item.total), 1, 1, 1, 1, 1, 1)
+        end
+        GameTooltip:AddDoubleLine("In bags", tostring(count), 1, 1, 1, 1, 1, 1)
+        if entry then AddCatchRecipe(entry, skill) end
+        GameTooltip:Show()
+    end
+
+    local function RefreshCatchTooltip()
+        if hoveredRow and dashboard:IsVisible() and OwnsTooltip(hoveredRow) then
+            ShowCatchTooltip(hoveredRow)
+        end
+    end
+
+    local function EnableCatchTooltip(row)
+        row:EnableMouse(true)
+        row:SetScript("OnEnter", ShowCatchTooltip)
+        row:SetScript("OnLeave", HideTooltip)
+        row:SetScript("OnHide", HideTooltip)
+        row:RegisterForDrag("LeftButton")
+        row:SetScript("OnDragStart", function(self)
+            HideTooltip(self)
+            StartJournalDrag()
+        end)
+        row:SetScript("OnDragStop", StopJournalDrag)
+    end
+    EnableCatchTooltip(first.frame)
+    EnableCatchTooltip(latest.frame)
+    for _, row in ipairs(rows) do EnableCatchTooltip(row.frame) end
 
     previous:SetScript("OnClick", function()
         page = page - 1
@@ -814,14 +918,12 @@ do
         end
         if self:IsVisible() then
             RefreshCooking()
+        else
+            RefreshCatchTooltip()
         end
     end)
 
-
     local pending = {}
-    local session = { items = {}, total = 0 }
-    local history = { items = {}, total = 0 }
-    local showingHistory = false
 
     local function PositiveInteger(value)
         local number = tonumber(value)
@@ -916,6 +1018,7 @@ do
         end)
 
         local function ShowCatch(line, entry)
+            line.frame.catch = entry
             line.icon:SetShown(entry ~= nil)
             line.icon.border:SetShown(entry ~= nil)
             if entry then
@@ -932,6 +1035,7 @@ do
         empty:SetShown(#ranked == 0)
         for index, row in ipairs(rows) do
             local item = ranked[index]
+            row.frame.catch = item
             row.frame:SetShown(item ~= nil)
             if item then
                 row.icon:SetTexture(item.icon or C_Item.GetItemIconByID(tonumber(item.id)) or 134400)
@@ -943,6 +1047,7 @@ do
         local others = #ranked - #rows
         local period = showingHistory and "Saved across sessions" or "Session starts on reload or login"
         footer:SetText(others > 0 and ("+" .. others .. " other item types") or period)
+        RefreshCatchTooltip()
     end
 
     local tabs = {}

@@ -24,6 +24,8 @@ See **Session** and **All-Time** totals, catch counts and catch types, first and
 
 The journal always starts hidden after login or `/reload` and stays closed when you enable the fishing controls. Catch tracking continues while hidden. Open it with the logo button beside the lure and campfire controls, **Toggle Catch Stats** in settings, or `/baittoplate stats`.
 
+Hover over **First**, **Latest** or **Top Catches** on either tab to see your catch and bag counts. For fish in the Cooking guide, the tooltip shows the dish, required skill, recipe status, how many you can cook now and what you need for the whole stack. The `/baittoplate stats` command works without a fishing pole.
+
 ## From bag to plate
 
 The **Cooking** tab checks your bags, Cooking skill and known recipes. It covers **25 Forever seafood recipes**, or a **22-recipe Classic seafood guide** on other clients. Retail uses Classic Cooking skill. Expansion recipes are outside this guide.
@@ -60,7 +62,7 @@ Your previous sound settings return when fishing ends or is interrupted, combat 
 
 If you have an NPC selected in Forever, you can keep it selected while you reel in. If WoW still targets something else, right-click the bobber. Type `/baittoplate check` to see what happened on your last Reel In click.
 
-## v0.10.3 compatibility
+## v0.10.4 compatibility
 
 | Client | Version |
 | --- | --- |
@@ -71,4 +73,4 @@ If you have an NPC selected in Forever, you can keep it selected while you reel 
 | Mists of Pandaria Classic | 5.5.4 |
 | Wrath Titan Reforged | 3.80.2 |
 
-The settings and Reel In targeting fix were tested in-game on Forever. Other clients passed simulated checks and still need in-game testing.
+The catch tooltips were tested in-game on Forever. Other clients passed simulated checks and still need in-game testing.

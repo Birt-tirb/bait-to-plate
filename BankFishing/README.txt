@@ -1,4 +1,4 @@
-Bait to Plate 0.10.3
+Bait to Plate 0.10.4
 Release for current official WoW clients:
 Forever 1.60.1, Retail 12.1.5, Classic Era 1.15.9, TBC Anniversary 2.5.6,
 Mists of Pandaria Classic 5.5.4, and Wrath Titan Reforged 3.80.2.
@@ -96,6 +96,12 @@ login or /reload. All-Time
 is saved across characters on this WoW account and starts at version
 0.5.0. Drag the window to move it. Click X or type /bankfishing stats
 to hide it while keeping the counter running.
+
+Hover over First, Latest or a Top Catches row to see the count for
+that tab and how many you have in your bags. For fish in the guide,
+the tooltip shows the dish, required Cooking skill and recipe status.
+It shows how many you can cook with your current supplies and what
+you still need to cook all the fish of that type in your bags.
 
 Cooking checks your skill, bags and known recipes for 25 Forever seafood
 dishes. Other clients use a 22-recipe Classic seafood guide, with

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.10.4 (21 December 2026)
+
+- Hover over First, Latest or Top Catches on the Session or All-Time tab to see how many you've caught and how many are in your bags.
+- For fish in the Cooking guide, the tooltip shows the dish, required skill, recipe status, how many you can cook now and what you still need for the whole stack.
+- No pole equipped? Type `/baittoplate stats` to open the journal.
+
+Tested in-game on WoW Forever. Other clients passed simulated checks.
+
 ## v0.10.3 (19 December 2026)
 
 - Fixed a false out-of-range warning in WoW Forever when an NPC was selected. You can keep the NPC selected while reeling in. Your targeting settings return when fishing ends.
