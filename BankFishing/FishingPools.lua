@@ -55,31 +55,24 @@ local function worldPosition(mapID, mapPosition)
 end
 
 local function indexPools()
-    -- Keep a cursor per map. Converted points are already usable even if
-    -- another map is unavailable, and will never be appended a second time.
-    if not pendingMaps then
-        pendingMaps = {}
-        for mapID in pairs(addon.PoolLocations) do
-            pendingMaps[mapID] = 1
-        end
-    end
-    for mapID, first in pairs(pendingMaps) do
-        local locations = addon.PoolLocations[mapID]
-        local unresolved
-        for index = first, #locations do
-            local packed = locations[index]
+    -- Retry only failed points. One missing position must not block its zone.
+    local maps = pendingMaps or addon.PoolLocations
+    pendingMaps = {}
+    for mapID, locations in pairs(maps) do
+        for _, packed in ipairs(locations) do
             local x = math.floor(packed / 10000) / 10000
             local y = (packed % 10000) / 10000
             local continent, north, west = worldPosition(mapID, CreateVector2D(x, y))
-            if not continent then
-                unresolved = index
-                break
+            if continent then
+                local pools = poolsByContinent[continent] or {}
+                poolsByContinent[continent] = pools
+                pools[#pools + 1] = { north = north, west = west }
+            else
+                local pending = pendingMaps[mapID] or {}
+                pendingMaps[mapID] = pending
+                pending[#pending + 1] = packed
             end
-            local pools = poolsByContinent[continent] or {}
-            poolsByContinent[continent] = pools
-            pools[#pools + 1] = { north = north, west = west }
         end
-        pendingMaps[mapID] = unresolved
     end
     -- Use the overlay's own ticker so disabling pins also suspends retries.
     retryAt = next(pendingMaps) and GetTime() + 5 or nil

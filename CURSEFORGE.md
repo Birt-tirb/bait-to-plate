@@ -24,7 +24,7 @@ See **Session** and **All-Time** totals, catch counts and catch types, first and
 
 The journal always starts hidden after login or `/reload` and stays closed when you enable the fishing controls. Catch tracking continues while hidden. Open it with the logo button beside the lure and campfire controls, **Toggle Catch Stats** in settings, or `/baittoplate stats`.
 
-Hover over **First**, **Latest** or **Top Catches** on either tab to see your catch and bag counts. For fish in the Cooking guide, the tooltip shows the dish, required skill, recipe status, how many you can cook now and what you need for the whole stack. The `/baittoplate stats` command works without a fishing pole.
+Hover over **First**, **Latest** or **Top Catches** on either tab to see your catch and bag counts. For fish in the Cooking guide, the tooltip shows the dish, required skill, recipe status, how many you can cook now and what you need for the whole stack. The `/baittoplate stats` command works without a fishing pole and while the addon is switched off. Opening the journal alone keeps catch tracking paused if you switched it off.
 
 ## From bag to plate
 
@@ -48,7 +48,7 @@ Enable **Lure expiry sound** for one short reminder when your active lure expire
 
 ### Louder fishing splash
 
-Enable **Louder fishing splash**, then set the saved **Fishing volume** slider from **0% to 100%**; the default is **100%**. While fishing, Master and Effects use that volume and music and ambience are muted. Other sound effects remain audible. The splash is the game's own sound.
+Enable **Louder fishing splash** and choose **Fishing volume** from **0% to 100%** (default **100%**). The boost skips casts if Master or Effects is muted or at zero. Otherwise, Master and Effects use your chosen volume while music and ambience are muted. Other effects are audible too. WoW provides the splash.
 
 Your previous sound settings return when fishing ends or is interrupted, combat begins, you switch the addon off, log out or reload. Sound changes you make during fishing are preserved.
 
@@ -62,7 +62,7 @@ Your previous sound settings return when fishing ends or is interrupted, combat 
 
 If you have an NPC selected in Forever, you can keep it selected while you reel in. If WoW still targets something else, right-click the bobber. Type `/baittoplate check` to see what happened on your last Reel In click.
 
-## v0.10.4 compatibility
+## v0.10.5 compatibility
 
 | Client | Version |
 | --- | --- |
@@ -73,4 +73,4 @@ If you have an NPC selected in Forever, you can keep it selected while you reel 
 | Mists of Pandaria Classic | 5.5.4 |
 | Wrath Titan Reforged | 3.80.2 |
 
-The catch tooltips were tested in-game on Forever. Other clients passed simulated checks and still need in-game testing.
+This version passed simulated checks and still needs in-game testing.

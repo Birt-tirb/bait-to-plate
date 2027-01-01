@@ -549,6 +549,7 @@ Event("PLAYER_REGEN_ENABLED")
 local camp = BankFishingCampfireButton
 if TEST_FLAVOR ~= "forever" then
     assert(not TEST.menu[291005] and not TEST.menu[268880], "Forever lures stay outside other client menus")
+    TEST.known[818] = true
     camp.scripts.PreClick(camp, "LeftButton")
     assert(camp.attributes.type1 == "spell" and camp.attributes.spell1 == addon.Compat.GetSpellName(818), "Other clients cast their normal campfire spell")
     camp.scripts.PostClick(camp, "LeftButton")
@@ -640,8 +641,9 @@ assert(#TEST.cvarWrites == writes, "Idle volume selection and duplicate stop cal
 TEST.cvars.Sound_EnableAllSound, TEST.cvars.Sound_EnableSFX = "0", "0"
 addon.SetFishingAudioEnabled(true)
 addon.UpdateFishingAudio(true)
-assert(TEST.cvars.Sound_EnableAllSound == "1" and TEST.cvars.Sound_EnableSFX == "1",
-    "The enabled feature makes Effects audible during fishing")
+assert(TEST.cvars.Sound_EnableAllSound == "0" and TEST.cvars.Sound_EnableSFX == "0",
+    "The splash setting respects a muted game")
+assert(#TEST.cvarWrites == writes, "Muted fishing makes no sound changes")
 addon.UpdateFishingAudio(false)
 assert(TEST.cvars.Sound_EnableAllSound == "0" and TEST.cvars.Sound_EnableSFX == "0",
     "Original sound enable flags return after fishing")

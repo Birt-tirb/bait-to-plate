@@ -8,8 +8,6 @@ local boostFailed = false
 local volume = 1
 local saved = {}
 local settings = {
-    { name = "Sound_EnableAllSound", value = 1 },
-    { name = "Sound_EnableSFX", value = 1 },
     { name = "Sound_MasterVolume", volume = true },
     { name = "Sound_SFXVolume", volume = true },
     { name = "Sound_EnableMusic", value = 0 },
@@ -123,6 +121,15 @@ local function BoostAudio()
     end
 end
 
+-- Never lift a mute or a zero volume. Only check at the start of a boost
+-- so the player can move the fishing slider back up from zero mid-cast.
+local function CanBoost()
+    return tonumber(ReadCVar("Sound_EnableAllSound") or "") == 1
+        and tonumber(ReadCVar("Sound_EnableSFX") or "") == 1
+        and (tonumber(ReadCVar("Sound_MasterVolume") or "") or 0) > 0
+        and (tonumber(ReadCVar("Sound_SFXVolume") or "") or 0) > 0
+end
+
 function addon.UpdateFishingAudio(isFishing)
     fishing = isFishing == true
     if not enabled or not fishing or InCombatLockdown() then
@@ -130,7 +137,7 @@ function addon.UpdateFishingAudio(isFishing)
         RestoreAudio()
     elseif not active and not boostFailed then
         -- Never start a new boost on top of an unresolved restore.
-        if RestoreAudio() then
+        if RestoreAudio() and CanBoost() then
             BoostAudio()
         else
             boostFailed = true

@@ -70,6 +70,9 @@ catch(13756, "Raw Summer Bass", 1)
 hover(latest)
 assert(has("Open Cooking to check") and not has("Recipe missing") and not has("Can cook now"))
 local known = db.cookingKnown["Player-0-Smoke"]
+known.checked = true
+Event("BAG_UPDATE_DELAYED")
+assert(has("Check recipe list") and not has("Open Cooking to check"))
 known[18242] = false
 Event("BAG_UPDATE_DELAYED")
 assert(has("Recipe missing") and not has("Can cook now"))

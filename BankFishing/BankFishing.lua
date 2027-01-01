@@ -15,13 +15,23 @@ castButton:SetSize(1, 1)
 castButton:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 0, -1)
 castButton:EnableMouse(false)
 castButton:RegisterForClicks("AnyUp", "AnyDown")
-castButton:SetAttribute("type", "spell")
 castButton:SetAttribute("useOnKeyDown", false)
+
+-- Only this frame owns the temporary reel bindings. WoW's state driver can
+-- drop them on combat entry, when ordinary addon code cannot edit bindings.
+local bindingOwner = CreateFrame("Frame", nil, nil, "SecureHandlerStateTemplate")
+if RegisterStateDriver then
+    bindingOwner:SetAttribute("_onstate-combat", [[
+        if newstate == "locked" then self:ClearBindings() end
+    ]])
+    RegisterStateDriver(bindingOwner, "combat", "[combat] locked; unlocked")
+end
 
 local events = CreateFrame("Frame")
 local fishingName
 local interactKeys = {}
 local waitingForRelease = false
+local channelEnded = false
 local fishingEnabled = true
 local fishingButtonHidden = false
 local uiState
@@ -63,13 +73,16 @@ local function UpdateInteractBindings(keys)
     end
 
     interactKeys = keys
-    ClearOverrideBindings(events)
+    ClearOverrideBindings(bindingOwner)
     for _, key in ipairs(keys) do
-        SetOverrideBinding(events, false, key, "INTERACTTARGET")
+        SetOverrideBinding(bindingOwner, false, key, "INTERACTTARGET")
     end
 end
 
 local function IsFishing()
+    -- The old channel can still be readable after STOP. Do not let a late
+    -- query restart audio, targeting or bindings without a new START.
+    if channelEnded then return false end
     local name = UnitChannelInfo("player")
     return not issecretvalue(name) and name ~= nil and name == fishingName
 end
@@ -160,11 +173,21 @@ local function CheckInteractKey()
     return false
 end
 
-castButton:SetScript("PreClick", function(_, _, down)
-    if not down and fishingEnabled and not InCombatLockdown() then
-        CheckInteractKey()
+-- Arm a cast only for the user's release. When Interact is off, the key
+-- retains its normal binding but cannot recast over an existing bobber.
+castButton:SetScript("PreClick", function(self, _, down)
+    if down or not fishingEnabled or InCombatLockdown() then return end
+    CheckInteractKey()
+    if fishingName and not waitingForRelease and not IsFishing() then
+        self:SetAttribute("type", "spell")
     end
 end)
+
+local function DisarmAfterClick(self)
+    if not InCombatLockdown() then self:SetAttribute("type", nil) end
+end
+castButton:SetScript("PostClick", DisarmAfterClick)
+fishingButton:SetScript("PostClick", DisarmAfterClick)
 
 fishingButton:SetScript("PreClick", function(self)
     if not fishingEnabled or InCombatLockdown() then
@@ -220,7 +243,7 @@ local function SyncBindings()
         compat.UpdateInteractTargeting(interact)
         local reelLabel = not interact and "Click bobber" or (compat.isForever and "Reel In" or "Use bound key")
         fishingButton:SetText(isFishing and reelLabel or "Cast Fishing")
-        UpdateInteractBindings(isFishing and { GetBindingKey(binding) } or {})
+        UpdateInteractBindings(interact and { GetBindingKey(binding) } or {})
     end
 end
 
@@ -265,7 +288,7 @@ local function WaitForRelease()
     -- Check the whole chord at channel end. If Ctrl is released before W,
     -- still wait for W up, but plain movement must never hold Ctrl+W open.
     local held = {}
-    for _, key in ipairs(interactKeys) do
+    for _, key in ipairs({ GetBindingKey(binding) }) do
         held[key] = HeldInput(key)
     end
     compat.UpdateInteractTargeting(false)
@@ -275,16 +298,14 @@ local function WaitForRelease()
     waitingForRelease = true
     events:SetScript("OnUpdate", function()
         -- Keep only the held overrides through key up, preventing a second cast.
-        local remaining = {}
-        for _, key in ipairs(interactKeys) do
-            local input = held[key]
-            if input and IsKeyDown(input, true) then
-                remaining[#remaining + 1] = key
-            else
-                held[key] = nil
-            end
+        for key, input in pairs(held) do
+            if not IsKeyDown(input, true) then held[key] = nil end
         end
-        if #remaining > 0 then
+        if next(held) then
+            local remaining = {}
+            for _, key in ipairs(interactKeys) do
+                if held[key] then remaining[#remaining + 1] = key end
+            end
             UpdateInteractBindings(remaining)
             return
         end
@@ -295,19 +316,28 @@ end
 
 events:SetScript("OnEvent", function(_, event, slot)
     if event == "PLAYER_REGEN_ENABLED" then
+        -- Reconcile the local cache with the secure combat handler.
+        UpdateInteractBindings({})
         for key, frame in pairs(pendingPositions) do
             SavePosition(frame, key)
         end
     end
     if event == "PLAYER_LOGOUT" or event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_REGEN_DISABLED" then
+        channelEnded = true
         CancelChannelCheck()
-        if event ~= "PLAYER_REGEN_DISABLED" then CancelReleaseWait() end
+        CancelReleaseWait()
+        if event == "PLAYER_REGEN_DISABLED" then
+            fishingButton:SetText("In combat")
+        else
+            UpdateInteractBindings({})
+        end
         compat.UpdateInteractTargeting(false)
         return
     end
     if event == "UNIT_SPELLCAST_CHANNEL_STOP" or event == "UNIT_SPELLCAST_INTERRUPTED" then
+        channelEnded = true
         CancelChannelCheck()
-        WaitForRelease()
+        if not InCombatLockdown() then WaitForRelease() end
         return
     end
     if event == "PLAYER_TARGET_CHANGED" then
@@ -315,6 +345,9 @@ events:SetScript("OnEvent", function(_, event, slot)
             compat.UpdateInteractTargeting(compat.IsInteractKeyEnabled())
         end
         return
+    end
+    if event == "UNIT_SPELLCAST_CHANNEL_START" then
+        channelEnded = false
     end
     if event == "UNIT_SPELLCAST_CHANNEL_START" and fishingEnabled and not InCombatLockdown() then
         channelCheck:SetScript("OnUpdate", RecheckChannel)
@@ -554,6 +587,7 @@ do
             known = {}
             BankFishingDB.cookingKnown[guid] = known
         end
+        compat.RecheckLegacyCooking(recipes, known)
         return known
     end
 
@@ -607,7 +641,8 @@ do
         GameTooltip:AddDoubleLine("Station", entry.station, 1, 1, 1, 1, 1, 1)
         GameTooltip:AddDoubleLine("Recipe", RecipeStatus(entry), 1, 1, 1, 1, 0.80, 0.43)
         if entry.known == nil then
-            GameTooltip:AddLine("Open Cooking to check if you know it.", 1, 1, 1, true)
+            GameTooltip:AddLine(entry.checked and "Check your Cooking list and filters."
+                or "Open Cooking to check if you know it.", 1, 1, 1, true)
         end
 
         TooltipSection("Ingredients per craft")
@@ -715,7 +750,7 @@ do
             end
             return {
                 id = id, skill = required, name = name, fish = fish, fishCount = fishCount,
-                ingredients = ingredients, portions = portions, known = learned,
+                ingredients = ingredients, portions = portions, known = learned, checked = known.checked == true,
                 canCook = learned == true and skill ~= nil and skill >= required and portions > 0,
                 scroll = scroll, hasScroll = learned ~= true and scroll and CountItem(scroll) > 0,
                 oven = oven, station = oven and "an Iron Oven" or "a cooking fire",
@@ -810,7 +845,7 @@ do
         if skill == nil then requirement = "Requires Cooking " .. entry.skill end
         local status = RecipeStatus(entry)
         if entry.known == nil and not entry.hasScroll then
-            status = skill == 0 and "Untrained" or "Open Cooking to check"
+            status = skill == 0 and "Untrained" or (entry.checked and "Check recipe list" or "Open Cooking to check")
         end
         GameTooltip:AddDoubleLine(requirement, status, 1, trained and 1 or 0.65, trained and 1 or 0.4,
             unpack(entry.known and readyColor or missingColor))
@@ -966,7 +1001,7 @@ do
                     if items[id] then
                         Preserve("item:" .. id, items[id])
                     end
-                    if type(item.name) ~= "string" or item.name == "" then
+                    if type(item.name) ~= "string" or item.name == "" or item.name == "Item #" .. id then
                         item.name = C_Item.GetItemNameByID(tonumber(id)) or ("Item #" .. id)
                     end
                     item.icon = PositiveInteger(item.icon)
@@ -993,8 +1028,9 @@ do
                 if quantity and (type(entry.name) == "string" or items[id]) then
                     entry.id, entry.quantity = id, quantity
                     entry.icon = PositiveInteger(entry.icon)
-                    if type(entry.name) ~= "string" then
-                        entry.name = items[id].name
+                    if type(entry.name) ~= "string" or entry.name == "" or entry.name == "Item #" .. id then
+                        entry.name = (items[id] and items[id].name) or C_Item.GetItemNameByID(tonumber(id))
+                            or ("Item #" .. id)
                     end
                 else
                     Preserve(key, entry)
@@ -1099,12 +1135,17 @@ do
     local function RecordCatch(view, entry)
         local item = view.items[entry.id]
         if not item then
-            item = { name = entry.name, total = 0, icon = entry.icon }
+            item = { total = 0 }
             view.items[entry.id] = item
         end
+        -- A fresh catch can repair a placeholder or a name from a different locale.
+        item.name, item.icon = entry.name, entry.icon
         item.total = item.total + entry.quantity
         view.total = view.total + entry.quantity
         view.first = view.first or entry
+        if view.first.id == entry.id then
+            view.first.name, view.first.icon = entry.name, entry.icon or view.first.icon
+        end
         view.latest = entry
     end
 
@@ -1119,6 +1160,9 @@ do
             if slot == addonName then
                 RestoreHistory()
                 uiState = history.ui
+                -- A reload in combat can delay the UI restore. Respect the
+                -- saved tracking preference as soon as the database is ready.
+                fishingEnabled = uiState.enabled ~= false
                 restorePending = true
                 stats:UnregisterEvent("ADDON_LOADED")
                 RefreshStats()
@@ -1141,6 +1185,12 @@ do
                 return
             end
             pending[slot] = false
+            local previousItem = history.items[entry.id]
+            if entry.name == "" then
+                entry.name = (previousItem and previousItem.name) or C_Item.GetItemNameByID(tonumber(entry.id))
+                    or ("Item #" .. entry.id)
+            end
+            entry.icon = PositiveInteger(entry.icon) or (previousItem and previousItem.icon)
             RecordCatch(session, entry)
             RecordCatch(history, entry)
             RefreshStats()
@@ -1148,9 +1198,8 @@ do
     end)
 
     function addon.ToggleStats()
-        if fishingEnabled then
-            SetStatsShown(not stats:IsShown())
-        end
+        -- Explicit journal requests never enable the toolbar or loot tracking.
+        SetStatsShown(not stats:IsShown())
     end
 
     function addon.ShowCatchStats(enabled)
@@ -1192,8 +1241,16 @@ local function PositionMinimapButton(angle)
     local inset = iconLibrary and iconLibrary.radius or 5
     local xRadius = Minimap:GetWidth() / 2 + inset
     local yRadius = Minimap:GetHeight() / 2 + inset
+    local x, y = math.cos(angle), math.sin(angle)
+    if GetMinimapShape and GetMinimapShape() == "SQUARE" and xRadius > 0 and yRadius > 0 then
+        -- Follow the pointer's ray all the way to the nearest straight edge.
+        local scale = math.max(math.abs(x) / xRadius, math.abs(y) / yRadius)
+        x, y = x / scale, y / scale
+    else
+        x, y = xRadius * x, yRadius * y
+    end
     minimapButton:ClearAllPoints()
-    minimapButton:SetPoint("CENTER", Minimap, "CENTER", xRadius * math.cos(angle), yRadius * math.sin(angle))
+    minimapButton:SetPoint("CENTER", Minimap, "CENTER", x, y)
 end
 
 PositionMinimapButton(defaultMinimapAngle)
@@ -1241,7 +1298,6 @@ local function SetFishingEnabled(enabled)
     addon.SetFishingAudioVolume(uiState and uiState.fishingSoundVolume)
     addon.SetFishingAudioEnabled(fishingEnabled and uiState ~= nil and uiState.boostFishingSound == true)
     CancelReleaseWait()
-    castButton:SetAttribute("type", fishingEnabled and "spell" or nil)
     fishingButtonHidden = false
     RefreshFishingButton()
     addon.ShowCatchStats(false)
@@ -1424,7 +1480,7 @@ fishingAudio:SetScript("OnEnter", function(self)
     local percent = math.floor(addon.GetFishingAudioVolume() * 100 + 0.5)
     GameTooltip:AddLine(("Set Master and Effects volume to %d%% while fishing."):format(percent), 1, 1, 1, true)
     GameTooltip:AddLine("Mute music and ambience until fishing ends, then restore your sound settings.", 0.7, 0.85, 0.83, true)
-    GameTooltip:AddLine("WoW provides the bite splash. Other sound effects are audible too.", 0.7, 0.85, 0.83, true)
+    GameTooltip:AddLine("Skipped if Master or Effects is muted or at zero. Other effects also play at this volume.", 0.7, 0.85, 0.83, true)
     GameTooltip:Show()
 end)
 fishingAudio:SetScript("OnLeave", function()
@@ -1690,14 +1746,15 @@ do
                     lureExpiresAt, missingSince = nil, nil
                     LureExpired()
                 elseif now - missingSince < missingGrace then
-                    seconds = math.ceil(lureExpiresAt - now)
+                    seconds = lureExpiresAt - now
                 else
                     lureExpiresAt, missingSince = nil, nil
                 end
             end
         end
         lureButton:GetNormalTexture():SetDesaturated(seconds == 0)
-        timerText:SetText(seconds > 0 and ("%d:%02d"):format(math.floor(seconds / 60), seconds % 60) or "--")
+        local display = math.ceil(seconds)
+        timerText:SetText(display > 0 and ("%d:%02d"):format(math.floor(display / 60), display % 60) or "--")
         return seconds
     end
 
@@ -1880,6 +1937,10 @@ do
             return
         end
         if not compat.isForever then
+            if not compat.IsSpellKnown(818) then
+                ShowFishingError("Learn Cooking to build a campfire.")
+                return
+            end
             self:SetAttribute("spell1", compat.GetSpellName(818))
             self:SetAttribute("type1", "spell")
             return
@@ -1909,7 +1970,8 @@ do
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if not compat.isForever then
             GameTooltip:SetText("Campfire")
-            GameTooltip:AddLine("Left-click to build a campfire using Cooking.", 1, 1, 1)
+            GameTooltip:AddLine(compat.IsSpellKnown(818) and "Left-click to build a campfire using Cooking."
+                or "Learn Cooking to build a campfire.", 1, 1, 1)
             GameTooltip:AddLine("Right-drag to move the fishing toolbar.", 1, 1, 1)
             GameTooltip:Show()
             return

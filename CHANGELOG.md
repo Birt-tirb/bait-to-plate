@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.10.5 (1 January 2027)
+
+- Fixed Reel In and boosted sound sticking after a cast ends or combat starts. The fishing key now respects your Interact Key setting.
+- Louder fishing splash respects muted sound and zero volume. The addon also restores previous temporary targeting settings.
+- Open the journal with `/baittoplate stats` even when the fishing bar is switched off. Catch names refresh and guild recipe lists no longer count as your own.
+- Reapply a lure as soon as it expires. Improved pool pin loading, square minimap alignment and campfire guidance.
+
+Checked across seven simulated client profiles. This update still needs in-game testing.
+
 ## v0.10.4 (21 December 2026)
 
 - Hover over First, Latest or Top Catches on the Session or All-Time tab to see how many you've caught and how many are in your bags.

@@ -1,4 +1,4 @@
-"""Run Bait to Plate item and timer regression tests in the Lua 5.1 client mocks."""
+"""Check item controls, lure expiry and minimap behavior in Lua 5.1 client mocks."""
 
 from check_cross_client import ADDON, FLAVORS, MOCKS, LuaRuntime, manifest_scripts
 
@@ -79,6 +79,26 @@ end
 checkSelection(lure, 6530, 6532, "lureID")
 if TEST_FLAVOR == "forever" then
     checkSelection(camp, 279981, 279967, "campfireKitID")
+else
+    assert(camp:GetNormalTexture().desaturated)
+    camp.scripts.OnEnter(camp)
+    assert(TEST.tooltip[2]:find("Learn Cooking"))
+    press(camp)
+    release(camp, nil)
+    assert(TEST.errors[#TEST.errors]:find("Learn Cooking"))
+    TEST.known[818] = true
+    Event("SPELLS_CHANGED")
+    assert(not camp:GetNormalTexture().desaturated)
+    camp.scripts.OnEnter(camp)
+    assert(TEST.tooltip[2]:find("Left%-click"))
+    press(camp)
+    camp.scripts.PreClick(camp, "LeftButton")
+    assert(camp.attributes.type1 == "spell" and camp.attributes.spell1 == GetSpellInfo(818))
+    camp.scripts.PostClick(camp, "LeftButton")
+    TEST.known[818] = nil
+    press(camp)
+    release(camp, nil)
+    camp.scripts.OnLeave(camp)
 end
 
 local glow = BankFishingLureExpiryGlow
@@ -135,6 +155,20 @@ release(lure, 6532)
 Tick(30)
 assert(#TEST.sounds == 1, "Swapped pole retained a previous deadline")
 
+-- The display rounds up but the next click uses the millisecond deadline.
+TEST.enchantMs = 50
+Event("BAG_UPDATE_DELAYED")
+assert(timer.text == "0:01")
+TEST.enchantMs = nil
+Tick(0.02)
+press(lure)
+release(lure, nil)
+assert(timer.text == "0:01")
+Tick(0.08)
+press(lure)
+release(lure, 6532)
+assert(timer.text == "--" and #TEST.sounds == 2 and glow:IsShown())
+
 BankFishingMinimapButton.scripts.OnClick(BankFishingMinimapButton, "LeftButton")
 assert(not lure:IsVisible() and not camp:IsVisible())
 press(lure)
@@ -143,20 +177,74 @@ press(camp)
 release(camp, nil)
 '''
 
+MAP_CHECKS = r'''
+local addon = ...
+addon.PoolLocations = {[1447]={49995000,50015000,50025000}}
+local convert = C_Map.GetWorldPosFromMapPos
+local calls, ready = 0, false
+function C_Map.GetWorldPosFromMapPos(mapID, pos)
+    if mapID == 1447 then
+        calls = calls + 1
+        if pos:GetXY() < 0.5 and not ready then return end
+    end
+    return convert(mapID, pos)
+end
+function GetMinimapShape() return "SQUARE" end
+Event("ADDON_LOADED", "BankFishing")
+Event("PLAYER_LOGIN")
+local mini = BankFishingMinimapButton
+local function at(x,y)
+    assert(math.abs(mini.point[4]-x) < 0.001 and math.abs(mini.point[5]-y) < 0.001)
+end
+Minimap:SetSize(200,200)
+at(-105,-105)
+function GetCursorPosition() return 200,150 end
+mini.scripts.OnDragStart(mini)
+mini.scripts.OnDragStop(mini)
+at(105,52.5)
+local angle = BankFishingDB.ui.minimapAngle
+Minimap:SetSize(300,200)
+at(155,77.5)
+assert(angle == BankFishingDB.ui.minimapAngle)
+if not addon.Compat.supportsPoolData then return end
+
+local function pins()
+    local count = 0
+    for _, f in ipairs(TEST.frames) do
+        if f.kind=="Texture" and type(f.file)=="string" and f.file:match("FishingPoolFish%.tga$") and f:IsVisible() then
+            count = count + 1
+        end
+    end
+    return count
+end
+local ticker = TEST.tickers[#TEST.tickers]
+assert(pins() == 2 and calls == 3, "The first point must not block later points")
+TEST.now = TEST.now + 5
+ticker.callback()
+assert(pins() == 2 and calls == 4)
+TEST.now, ready = TEST.now + 5, true
+ticker.callback()
+assert(pins() == 3 and calls == 5, "Retry only the missing point")
+TEST.now = TEST.now + 5
+ticker.callback()
+assert(pins() == 3 and calls == 5)
+'''
+
 
 def main():
     scripts = manifest_scripts()
     for flavor, interface in FLAVORS.items():
-        lua = LuaRuntime()
-        lua.globals().TEST_FLAVOR = flavor
-        lua.globals().TEST_INTERFACE = interface
-        lua.execute(MOCKS)
-        lua.execute(SETUP)
-        namespace = lua.table()
-        for name in scripts:
-            lua.execute((ADDON / name).read_bytes(), "BankFishing", namespace, name=name)
-        lua.execute(CHECKS)
-        print(f"Item selection and lure timing passed for {flavor} ({interface})")
+        for checks in (CHECKS, MAP_CHECKS):
+            lua = LuaRuntime()
+            lua.globals().TEST_FLAVOR = flavor
+            lua.globals().TEST_INTERFACE = interface
+            lua.execute(MOCKS)
+            lua.execute(SETUP)
+            namespace = lua.table()
+            for name in scripts:
+                lua.execute((ADDON / name).read_bytes(), "BankFishing", namespace, name=name)
+            lua.execute(checks, namespace)
+        print(f"Item selection, lure timing and minimap checks passed for {flavor} ({interface})")
 
 
 if __name__ == "__main__":

@@ -41,26 +41,45 @@ end
 addon.SetFishingAudioEnabled(true)
 TEST.emitCVarUpdate = true
 
--- A failed first write must not mute music or boost a muted player's volume.
-cv.Sound_EnableAllSound = "0"
-TEST.failCVar, TEST.failCount = "Sound_EnableAllSound", 1
+-- Respect either mute flag or zero volume, even after a slider adjustment.
+for _, name in ipairs({"Sound_EnableAllSound", "Sound_EnableSFX", master, sfx}) do
+    local old, count = cv[name], #TEST.cvarWrites
+    cv[name] = "0"
+    addon.UpdateFishingAudio(true)
+    addon.SetFishingAudioVolume(0.65)
+    addon.UpdateFishingAudio(true)
+    addon.UpdateFishingAudio(false)
+    addon.SetFishingAudioVolume(1)
+    assert(cv[name] == "0" and #TEST.cvarWrites == count)
+    cv[name] = old
+end
+-- A zero on the fishing slider is different from a preexisting mute.
+addon.SetFishingAudioVolume(0)
+addon.UpdateFishingAudio(true)
+assert(cv[master] == "0" and cv[sfx] == "0")
+addon.SetFishingAudioVolume(1)
+assert(cv[master] == "1" and cv[sfx] == "1")
+addon.UpdateFishingAudio(false)
+original()
+
+-- A failed first write must not mute music or change the player's volume.
+TEST.failCVar, TEST.failCount = master, 1
 addon.UpdateFishingAudio(true)
 addon.UpdateFishingAudio(true)
 original()
-assert(cv.Sound_EnableAllSound == "0")
+assert(cv.Sound_EnableAllSound == "1")
 addon.UpdateFishingAudio(false)
 
 -- Both a silent no-op and a setter returning false after a write roll back
--- changes to other settings, including the player's original muted state.
+-- changes to the other settings.
 for _, fault in ipairs({"ignored", "failAfterWrite", "unavailable"}) do
     TEST[fault] = "Sound_EnableAmbience"
     addon.UpdateFishingAudio(true)
     original()
-    assert(cv.Sound_EnableAllSound == "0")
+    assert(cv.Sound_EnableAllSound == "1")
     TEST[fault] = nil
     addon.UpdateFishingAudio(false)
 end
-cv.Sound_EnableAllSound = "1"
 
 -- If a slider adjustment fails, revert to the initial settings, not the last
 -- successful slider position. Leave a manual edit untouched.

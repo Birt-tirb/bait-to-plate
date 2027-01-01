@@ -1,9 +1,8 @@
-Bait to Plate 0.10.4
+Bait to Plate 0.10.5
 Release for current official WoW clients:
 Forever 1.60.1, Retail 12.1.5, Classic Era 1.15.9, TBC Anniversary 2.5.6,
 Mists of Pandaria Classic 5.5.4, and Wrath Titan Reforged 3.80.2.
-The settings UI was checked in-game on Forever. Other client ports passed
-simulated API checks and still need in-game testing.
+This version passed simulated API checks and still needs in-game testing.
 
 Install
 
@@ -57,6 +56,7 @@ PoolData-LICENSE.txt.
 Louder fishing splash
 Right-click the minimap icon and enable Louder fishing splash in settings.
 Choose Fishing volume from 0% to 100% with the slider (default 100%).
+The boost skips casts if Master or Effects is muted or at zero.
 During your Fishing channel, Master and Effects use that volume while
 music and ambience are muted. Your previous sound settings return when
 fishing ends, combat begins, the addon switches off, you reload, or you
@@ -119,8 +119,9 @@ using WoW's Cooking window.
 
 Left-click the fishing icon on the minimap to turn Bait to Plate off
 or on. Right-click the icon to open settings.
-While off, the fishing button, stats window and pool markers are hidden, and the
-addon's keybinding and catch tracking are paused.
+Switching off hides the toolbar, journal and pool markers. The keybinding
+and catch tracking pause. You can still open the journal with
+/baittoplate stats or Toggle Catch Stats without resuming tracking.
 Right-drag the minimap icon to move it around the minimap. Both window
 positions, the icon position, and the minimap on/off setting are saved.
 

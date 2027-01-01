@@ -91,6 +91,7 @@ function Compat.CanShowFishingControls()
     return Compat.FishingPoleEquipped()
 end
 
+-- Keep sub-second precision for expiry checks. Only the displayed timer rounds up.
 function Compat.PoleLureTime()
     local slot = Compat.GetFishingPoleSlot()
     if not slot then
@@ -100,7 +101,7 @@ function Compat.PoleLureTime()
         local enchant = C_PaperDollInfo.GetTemporaryEnchantmentInfo(slot)
         local remaining = enchant and enchant.remainingTimeMs
         if not Compat.IsSecret(remaining) and type(remaining) == "number" then
-            return math.max(0, math.ceil(remaining / 1000))
+            return math.max(0, remaining / 1000)
         end
         return 0
     end
@@ -113,7 +114,7 @@ function Compat.PoleLureTime()
             if not Compat.IsSecret(enchant.hasEnchant) and enchant.hasEnchant
                 and enchant.enchantType == Enum.ItemEnchantType.Temporary
                 and not Compat.IsSecret(enchant.timeLeft) and type(enchant.timeLeft) == "number" then
-                return math.max(0, math.ceil(enchant.timeLeft / 1000))
+                return math.max(0, enchant.timeLeft / 1000)
             end
         end
         return 0
@@ -122,10 +123,16 @@ function Compat.PoleLureTime()
         local active, remaining = GetWeaponEnchantInfo()
         if not Compat.IsSecret(active) and active and not Compat.IsSecret(remaining)
             and type(remaining) == "number" then
-            return math.max(0, math.ceil(remaining / 1000))
+            return math.max(0, remaining / 1000)
         end
     end
     return 0
+end
+
+local function IsOwnLegacyTradeWindow()
+    return GetTradeSkillLine and not (IsTradeSkillLinked and IsTradeSkillLinked())
+        and not (IsTradeSkillGuild and IsTradeSkillGuild())
+        and not (IsTradeSkillGuildMember and IsTradeSkillGuildMember())
 end
 
 function Compat.GetCookingSkill()
@@ -149,8 +156,7 @@ function Compat.GetCookingSkill()
     -- A collapsed category can hide Cooking from the legacy skills list.
     -- Use the player's own open trade window without expanding any headings.
     local cookingName = Compat.GetSpellName(2550)
-    if cookingName and GetTradeSkillLine and not (IsTradeSkillLinked and IsTradeSkillLinked())
-        and not (IsTradeSkillGuild and IsTradeSkillGuild()) then
+    if cookingName and IsOwnLegacyTradeWindow() then
         local name, skill, maximum = GetTradeSkillLine()
         if name == cookingName and skill and skill > 0 then
             return skill, maximum or skill
@@ -186,11 +192,28 @@ local function IsOwnCookingWindow()
         local info = trade.GetBaseProfessionInfo()
         return info and info.professionID == 185
     end
-    if GetTradeSkillLine and not (IsTradeSkillLinked and IsTradeSkillLinked()) then
+    if IsOwnLegacyTradeWindow() then
         local name = GetTradeSkillLine()
         return name ~= nil and name == Compat.GetSpellName(2550)
     end
     return false
+end
+
+function Compat.RecheckLegacyCooking(recipes, known)
+    -- Before 0.10.5 a legacy guild list could count as a personal scan.
+    -- Keep uncertain entries until the player's spellbook or list confirms them.
+    local trade = C_TradeSkillUI
+    if known.checked ~= true or known.personalScan or not (IsTradeSkillGuild or IsTradeSkillGuildMember)
+        or (trade and trade.GetBaseProfessionInfo and trade.GetRecipeInfo) then
+        return
+    end
+    for _, recipe in ipairs(recipes) do
+        local id = recipe[1]
+        if known[id] == true and not Compat.IsSpellKnown(id) then
+            known[id] = "recheck"
+        end
+    end
+    known.checked = nil
 end
 
 function Compat.ScanCookingRecipes(recipes, known)
@@ -226,6 +249,7 @@ function Compat.ScanCookingRecipes(recipes, known)
         end
         -- Hidden or filtered legacy rows leave unlisted recipes unverified.
         known.checked = true
+        known.personalScan = true
     end
 end
 
@@ -323,18 +347,30 @@ function Compat.InteractTargetingStatus()
 end
 
 local function TemporarySetting(name, enabled, desired)
-    if not enabled and not applied[name] then return end
+    local entry = applied[name]
+    if (enabled and entry) or (not enabled and not entry) then return end
     local current = NumericCVar(name)
+    if not current then return end
     if not enabled then
-        -- Leave a newer override from another addon alone.
-        if current ~= applied[name] or pcall(C_CVar.RemoveTempCVar, name) then
-            applied[name] = nil
+        if current ~= entry.value then
+            applied[name] = nil -- A newer override has taken our place.
+            return
         end
-    elseif not applied[name] and current and current ~= desired then
+        if not pcall(C_CVar.RemoveTempCVar, name) then return end
+        local underlying = NumericCVar(name)
+        -- A silent failure can be retried at the next cleanup event.
+        if underlying == entry.value then return end
+        applied[name] = nil
+        -- A previous temporary override may have covered a different saved
+        -- value. Recover the effective value without changing the saved one.
+        if underlying and underlying ~= entry.previous then
+            pcall(C_CVar.SetTempCVar, name, tostring(entry.previous))
+        end
+    elseif current ~= desired then
         if name == "SoftTargetInteractRange" and current > desired then return end
         -- A successful Lua call can still be ignored by the client.
         if pcall(C_CVar.SetTempCVar, name, tostring(desired)) and NumericCVar(name) == desired then
-            applied[name] = desired
+            applied[name] = { value = desired, previous = current }
         end
     end
 end

@@ -22,6 +22,7 @@ if C_CVar then
     end
     function C_CVar.RemoveTempCVar(name)
         TEST.removed[name] = (TEST.removed[name] or 0) + 1
+        if TEST.skipRemove == name then TEST.skipRemove = nil; return end
         TEST.temp[name] = nil
     end
 end
@@ -92,6 +93,20 @@ if C_CVar then
     stop()
     assert(TEST.removed[range] == removed, "Never remove a setting after a silent no-op")
     TEST.ignoreRange = false
+    -- An earlier addon can also have a temporary value above the saved one.
+    TEST.temp[range] = "25"
+    start("Fishing")
+    assert(GetCVar(range) == "60")
+    stop()
+    assert(GetCVar(range) == "25" and TEST.cvars[range] == "10")
+    TEST.temp[range] = nil
+    -- Don't discard ownership if a client silently ignores the first cleanup.
+    addon.Compat.UpdateInteractTargeting(true)
+    TEST.skipRemove = range
+    addon.Compat.UpdateInteractTargeting(false)
+    assert(GetCVar(range) == "60")
+    addon.Compat.UpdateInteractTargeting(false)
+    restored()
 end
 
 if addon.Compat.isForever then
